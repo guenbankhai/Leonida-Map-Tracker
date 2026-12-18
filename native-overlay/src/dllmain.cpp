@@ -632,7 +632,7 @@ void scriptMain() {
     std::unordered_set<uint32_t> probeKnownSprites;
     std::vector<lmap::ProbeBlip> probeBlips;
     lmap::BlipPoolHeader probeHeader;
-    size_t probeCursor = 0;
+    size_t blipProbeCursor = 0;
     size_t probeOwn = 0;
     uint32_t probeUnreadable = 0;
     int probeRuns = 0;
@@ -1256,7 +1256,7 @@ void scriptMain() {
                                                     [&own](const lmap::ProbeBlip& b) { return own.count(b.handle) != 0; }),
                                      probeBlips.end());
                     probeOwn = before - probeBlips.size();
-                    probeCursor = 0;
+                    blipProbeCursor = 0;
                     probeReading = true;
                     ++probeRuns;
                     vh::log("Blip probe: run %d, %zu blips of the game (%zu of the mod left out, %u slots unreadable)",
@@ -1265,14 +1265,14 @@ void scriptMain() {
             }
         }
         if (probeReading) {
-            for (int n = 0; n < 100 && probeCursor < probeBlips.size(); ++n, ++probeCursor) {
-                auto& b = probeBlips[probeCursor];
+            for (int n = 0; n < 100 && blipProbeCursor < probeBlips.size(); ++n, ++blipProbeCursor) {
+                auto& b = probeBlips[blipProbeCursor];
                 const vh::Vector3 at = vh::invoke<vh::Vector3>(ID_GET_BLIP_COORDS, static_cast<uint64_t>(b.handle));
                 b.x = at.x;
                 b.y = at.y;
                 b.z = at.z;
             }
-            if (probeCursor >= probeBlips.size()) {
+            if (blipProbeCursor >= probeBlips.size()) {
                 probeReading = false;
                 if (probeRuns >= 5) probeStopped = true;
                 std::ofstream out(dataDir / "blip_probe.txt", probeRuns == 1 ? std::ios::trunc : std::ios::app);
@@ -1293,13 +1293,13 @@ void scriptMain() {
                     }
                     const lmap::ProbeMatch match = lmap::nearestMarker(probeData, b.x, b.y, 60.0);
                     const lmap::Marker* m = match.marker >= 0 ? &probeData.markers[static_cast<size_t>(match.marker)] : nullptr;
-                    const std::string near = m && m->catIndex >= 0
+                    const std::string nearText = m && m->catIndex >= 0
                         ? probeData.categories[static_cast<size_t>(m->catIndex)].name + " " + std::to_string(static_cast<int>(std::lround(match.dist)))
                         : "- -";
                     std::snprintf(line, sizeof(line), "%08X %08X %08X %08X %.1f %.1f %.1f %d ", b.handle, b.style, b.category,
                                   b.sprite, b.x, b.y, b.z,
                                   probeKnownSprites.empty() ? -1 : b.sprite == 0 ? 0 : static_cast<int>(probeKnownSprites.count(b.sprite)));
-                    out << line << near << '\n';
+                    out << line << nearText << '\n';
                 }
                 auto summary = [&out](const char* name, const std::map<uint32_t, int>& counts) {
                     out << "# by " << name << ':';

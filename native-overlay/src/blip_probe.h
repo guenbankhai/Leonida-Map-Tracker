@@ -60,9 +60,9 @@ struct ProbeMatch {
 // The data's marker nearest to (wx, wy) within maxDist metres
 inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double maxDist) {
     ProbeMatch best;
-    std::vector<int> near;
-    ds.queryWorldRect(wx - maxDist, wy - maxDist, wx + maxDist, wy + maxDist, near);
-    for (int i : near) {
+    std::vector<int> inRange;
+    ds.queryWorldRect(wx - maxDist, wy - maxDist, wx + maxDist, wy + maxDist, inRange);
+    for (int i : inRange) {
         const auto& m = ds.markers[static_cast<size_t>(i)];
         const double d = std::hypot(m.wx - wx, m.wy - wy);
         if (d <= maxDist && (best.marker < 0 || d < best.dist)) {

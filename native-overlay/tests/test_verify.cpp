@@ -764,8 +764,8 @@ int main(int argc, char** argv) {
         }
         ds.buildWorldGrid();
         ds.loaded = true;
-        const lmap::ProbeMatch near = lmap::nearestMarker(ds, 30.0, 0.0, 60.0);
-        CHECK(near.marker == 1 && std::fabs(near.dist - 10.0) < 1e-9);
+        const lmap::ProbeMatch found = lmap::nearestMarker(ds, 30.0, 0.0, 60.0);
+        CHECK(found.marker == 1 && std::fabs(found.dist - 10.0) < 1e-9);
         CHECK(lmap::nearestMarker(ds, 300.0, 0.0, 60.0).marker == -1);
         CHECK(lmap::nearestMarker(ds, 70.0, 0.0, 25.0).marker == -1);
         std::printf("[PASS] Blip probe: slot rule of the game's pool, nearest marker within the distance\n");
