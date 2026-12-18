@@ -250,7 +250,7 @@ public:
             m_askedTick = ticks;
         }
         if (m_asked == 0 || m_next > m_icons.size()) return;
-        if (!m_ui.map_sprite_add && !m_gaveUp && ticks % 30 == 0) fetchTable();
+        if (!m_ui.available && !m_gaveUp && ticks % 30 == 0) fetchTable();
         if (!m_ui.map_sprite_add && !m_icons.empty()) {
             if (!m_gaveUp && ticks - m_askedTick <= 600) return;
             if (!m_gaveUp) vh::log("Game pins: VISE's game UI table is not available, pins without MapGenie icons");
@@ -280,15 +280,49 @@ public:
         if (m_next == m_icons.size()) finish();
     }
 
+    bool hasStyleApi() {
+        if (!m_ui.available) fetchTable();
+        return m_ui.size >= offsetof(vise_gameui_api_v1, map_style_remove) + sizeof(m_ui.map_style_remove) &&
+               m_ui.map_style_add && m_ui.map_style_remove;
+    }
+
+    uint32_t dimStyle(uint32_t parent, uint32_t sprite) {
+        // Categories using the same sprite slot and parent share a look, even across modes.
+        const auto [it, added] = m_dimStyles.try_emplace({parent, sprite}, 0u);
+        if (!added) return it->second;
+        const std::string name = "lmt_dim_" + std::to_string(parent) + "_" + std::to_string(sprite);
+        vise_gameui_map_style_v1 style{};
+        style.size = sizeof(style);
+        style.flags = VISE_GAMEUI_MAP_STYLE_SPRITE_COLOR;
+        style.name = name.c_str();
+        style.parent_style = parent;
+        style.sprite = sprite;
+        style.sprite_color = 0x666666;  // VISE only accepts 24-bit RGB
+        const auto status = m_ui.map_style_add(m_ui.ctx, &style, &it->second);
+        if (status != VISE_OK || it->second == 0) {
+            it->second = 0;
+            vh::log("Game pins: hiding collected pins for %s, VISE refused the style (%d)",
+                    name.c_str(), static_cast<int>(status));
+        }
+        return it->second;
+    }
+
+    void releaseDimStyles() {
+        for (const auto& entry : m_dimStyles) {
+            if (entry.second) m_ui.map_style_remove(m_ui.ctx, entry.second);
+        }
+        m_dimStyles.clear();
+    }
+
 private:
     void fetchTable() {
         using GetGameUi = int(VISE_CALL*)(void*, uint32_t);
         const HMODULE core = GetModuleHandleW(L"vise_core.dll");
         const auto get = core ? reinterpret_cast<GetGameUi>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
         vise_gameui_api_v1 ui{};
-        if (!get || !get(&ui, sizeof(ui)) || !ui.available ||
-            ui.size < offsetof(vise_gameui_api_v1, map_sprite_add) + sizeof(ui.map_sprite_add)) {
-            return;
+        if (!get || !get(&ui, sizeof(ui)) || !ui.available) return;
+        if (ui.size < offsetof(vise_gameui_api_v1, map_sprite_add) + sizeof(ui.map_sprite_add)) {
+            ui.map_sprite_add = nullptr;
         }
         m_ui = ui;
         vh::log("Game pins: VISE game UI table found (%u bytes)", ui.size);
@@ -301,6 +335,7 @@ private:
     }
 
     vise_gameui_api_v1 m_ui{};
+    std::map<std::pair<uint32_t, uint32_t>, uint32_t> m_dimStyles;
     bool m_gaveUp = false;
     bool m_full = false;
     uint64_t m_asked = 0;
@@ -325,12 +360,11 @@ uint32_t joaat(const std::string& text) {
     return h;
 }
 
-// Minimap blips: one game blip on each of the nearest uncollected markers, created when a
-// marker enters the list and removed when it leaves it.
+// Minimap blips: a game blip follows each wanted marker, with its current collected look.
 struct LiveBlip {
     int handle = 0;
     uint64_t targetId = 0;
-    bool keep = false;
+    bool dimmed = false;
 };
 
 void removeBlip(int handle) {
@@ -380,6 +414,7 @@ void leaveGame() {
     for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
     g_blips.clear();
     g_catalogBlips.clear();
+    g_pinIcons.releaseDimStyles();
 }
 
 void scriptMain() {
@@ -592,6 +627,14 @@ void scriptMain() {
     int modifierLogs = 0;
     constexpr uint64_t kBlipAddModifier = 0x40E921D099D2C9B5ull;  // MAP::BLIP_ADD_MODIFIER
     const bool hasModifier = vh::nativeAvailable(kBlipAddModifier);
+    const uint32_t mapOnlyModifier = joaat("blip_modifier_pause_map_only");
+    constexpr uint64_t kBlipSetStyle = 0x67B53D6E12269B48ull;  // MAP::_BLIP_SET_STYLE
+    const bool hasBlipSetStyle = vh::nativeAvailable(kBlipSetStyle);
+    bool dimCollected = false;
+    bool loggedMissingDim = false;
+    bool loggedRestoreFailure = false;
+    size_t lastDimCount = static_cast<size_t>(-1);
+    std::unordered_set<uint32_t> refusedDimStyles;
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
     std::unordered_map<int, int> blipLogged;  // icon rule -> blips written to the log
@@ -613,6 +656,36 @@ void scriptMain() {
     ULONGLONG catalogEndMs = 0;
     const bool hasBlipSprite = vh::nativeAvailable(ID_SET_BLIP_SPRITE);
     const bool hasBlipLabel = vh::nativeAvailable(ID_SET_BLIP_LABEL_KEY);
+    const auto setBlipDetails = [&](int handle, const lmap::SharedBridge::MinimapTarget& target) {
+        const uint64_t blip = static_cast<uint32_t>(handle);
+        if (target.sprite != 0 && hasBlipSprite) {
+            vh::invoke<void>(ID_SET_BLIP_SPRITE, blip, static_cast<uint64_t>(target.sprite), 1ull);
+        }
+        if (target.label != 0 && hasBlipLabel) {
+            vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, blip, static_cast<uint64_t>(target.label));
+        }
+        if (target.mapOnly && hasModifier) {
+            const int mapOnly = vh::invoke<int>(kBlipAddModifier, blip, static_cast<uint64_t>(mapOnlyModifier));
+            if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d", mapOnly);
+        }
+    };
+    const auto setCollectedLook = [&](int handle, uint32_t style, const lmap::SharedBridge::MinimapTarget& target) {
+        if (!vh::invoke<bool>(kBlipSetStyle, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
+                             static_cast<uint64_t>(style))) {
+            if (target.dimmed) {
+                if (refusedDimStyles.insert(style).second) {
+                    vh::log("Game pins: hiding collected pins for style %08X, MAP::_BLIP_SET_STYLE refused it", style);
+                }
+            } else if (!loggedRestoreFailure) {
+                loggedRestoreFailure = true;
+                vh::log("Game pins: MAP::_BLIP_SET_STYLE could not restore the normal look, recreating the pin");
+            }
+            return false;
+        }
+        // Applying the style can set a sprite through its parent. Restore our sprite and label after it.
+        setBlipDetails(handle, target);
+        return true;
+    };
     const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
                           vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
     vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
@@ -1160,12 +1233,34 @@ void scriptMain() {
             vh::log("Minimap catalog: removed");
         }
 
-        // 6b. Usual blips on the nearest uncollected markers
+        // 6b. Keep the current marker blips, changing collected looks on the same handles.
         if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut) {
-          if (g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
-            std::unordered_set<uint64_t> wantedIds;
-            wantedIds.reserve(blipTargets.size());
-            for (const auto& t : blipTargets) wantedIds.insert(t.id);
+          const bool targetsChanged = g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets, &dimCollected);
+          if (targetsChanged) {
+            if (dimCollected) {
+                const bool canDim = hasBlipSetStyle && g_pinIcons.hasStyleApi();
+                if (!canDim && !loggedMissingDim) {
+                    loggedMissingDim = true;
+                    vh::log("Game pins: hiding collected pins, %s unavailable",
+                            hasBlipSetStyle ? "VISE map style API" : "MAP::_BLIP_SET_STYLE");
+                }
+                const size_t cap = static_cast<size_t>(std::max(0, g_bridge.blipCap.load()));
+                size_t count = 0;
+                for (auto& target : blipTargets) {
+                    if (count == cap) break;
+                    if (target.dimmed) {
+                        if (!canDim) continue;
+                        const uint32_t parent = target.style != 0 ? target.style : defaultStyle;
+                        target.dimStyle = g_pinIcons.dimStyle(parent, target.sprite);
+                        if (!target.dimStyle || refusedDimStyles.count(target.dimStyle)) continue;
+                    }
+                    blipTargets[count++] = target;
+                }
+                blipTargets.resize(count);
+            }
+            std::unordered_map<uint64_t, const lmap::SharedBridge::MinimapTarget*> wanted;
+            wanted.reserve(blipTargets.size());
+            for (const auto& t : blipTargets) wanted.emplace(t.id, &t);
             std::unordered_set<uint64_t> keptIds;
             for (auto& b : blips) {
                 // A blip the game dropped by itself (another save loaded) is simply forgotten
@@ -1173,10 +1268,23 @@ void scriptMain() {
                     b.handle = 0;
                     continue;
                 }
-                if (wantedIds.count(b.targetId) == 0) {
+                const auto it = wanted.find(b.targetId);
+                if (it == wanted.end()) {
                     removeBlip(b.handle);
                     b.handle = 0;
                     continue;
+                }
+                const auto& target = *it->second;
+                if (b.dimmed != target.dimmed) {
+                    const uint32_t style = target.dimmed ? target.dimStyle :
+                                           (target.style != 0 ? target.style : defaultStyle);
+                    if (!setCollectedLook(b.handle, style, target)) {
+                        removeBlip(b.handle);
+                        b.handle = 0;
+                        if (target.dimmed) keptIds.insert(b.targetId);
+                        continue;
+                    }
+                    b.dimmed = target.dimmed;
                 }
                 keptIds.insert(b.targetId);
             }
@@ -1191,6 +1299,7 @@ void scriptMain() {
             const float z = static_cast<float>(tel.wz);
             for (int made = 0; blipNext < blipPending.size() && made < 300; ++made) {
                 const auto& target = blipTargets[blipPending[blipNext++]];
+                if (target.dimmed && refusedDimStyles.count(target.dimStyle)) continue;
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 const uint32_t style = target.style != 0 ? target.style : defaultStyle;
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
@@ -1201,14 +1310,6 @@ void scriptMain() {
                     exists = blipExists(handle);
                 }
                 const bool setSprite = exists && target.sprite != 0 && hasBlipSprite;
-                if (setSprite) {
-                    vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                     static_cast<uint64_t>(target.sprite), static_cast<uint64_t>(1));
-                }
-                if (exists && target.label != 0 && hasBlipLabel) {
-                    vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                     static_cast<uint64_t>(target.label));
-                }
                 if (blipLogged[target.rule]++ < 2) {
                     vh::log("Minimap blips: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X",
                             target.rule, pos.x, pos.y, pos.z, handle, exists ? 1 : 0, style, setSprite ? target.sprite : 0u,
@@ -1228,18 +1329,30 @@ void scriptMain() {
                     }
                     break;
                 }
-                if (target.mapOnly && hasModifier) {
-                    // BLIP_MODIFIER_PAUSE_MAP_ONLY (0xB170E8AF, in the game's modifier table) keeps a blip off the minimap
-                    const int mapOnly = vh::invoke<int>(kBlipAddModifier, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                                        static_cast<uint64_t>(joaat("blip_modifier_pause_map_only")));
-                    if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d", mapOnly);
+                if (target.dimmed) {
+                    if (!setCollectedLook(handle, target.dimStyle, target)) {
+                        removeBlip(handle);
+                        continue;
+                    }
+                } else {
+                    setBlipDetails(handle, target);
                 }
-                blips.push_back({handle, target.id, true});
+                blips.push_back({handle, target.id, target.dimmed});
             }
-            if (!blipPending.empty() && blipNext == blipPending.size()) {
+            const bool batchDone = !blipPending.empty() && blipNext == blipPending.size();
+            if (batchDone) {
                 if (blipDoneLogs++ < 5) vh::log("Game pins: %zu blips on the map", blips.size());
                 blipPending.clear();
                 blipNext = 0;
+            }
+            if (!dimCollected) {
+                lastDimCount = static_cast<size_t>(-1);
+            } else if (blipPending.empty() && (targetsChanged || batchDone)) {
+                const size_t count = std::count_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.dimmed; });
+                if (count != lastDimCount) {
+                    vh::log("Game pins: %zu collected shown dimmed", count);
+                    lastDimCount = count;
+                }
             }
         }
 

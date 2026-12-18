@@ -195,6 +195,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             for (int m = 0; m < kPinModes; ++m) {
                 if (toLower(trim(v)) == pinModeName(m)) pinMode = m;
             }
+        } else if (k == "collected_display") {
+            collectedDisplay = toLower(v) == "dim" ? CollectedDisplay::Dim : CollectedDisplay::Hide;
         } else if (k == "show_detail_on_hover") {
             showDetailOnHover = parseBool(v, true);
         } else if (k == "hide_collected") {
@@ -294,6 +296,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "overlay_enabled=" << (overlayEnabled ? 1 : 0) << "\n";
     f << "game_pins=" << (gamePins ? 1 : 0) << "\n";
     f << "pin_mode=" << pinModeName(pinMode) << "\n";
+    f << "collected_display=" << (collectedDisplay == CollectedDisplay::Dim ? "dim" : "hide") << "\n";
     f << "show_detail_on_hover=" << (showDetailOnHover ? 1 : 0) << "\n";
     f << "hide_collected=" << (hideCollected ? 1 : 0) << "\n";
     f << "show_nearby_hud=" << (showNearbyHud ? 1 : 0) << "\n";

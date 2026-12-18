@@ -90,8 +90,7 @@ struct SharedBridge {
         return scans;
     }
 
-    // Minimap blips: the overlay thread publishes the nearest uncollected
-    // markers, the script thread keeps one game blip on each.
+    // The overlay thread publishes the marker targets, the script thread keeps their game blips.
     struct MinimapTarget {
         uint64_t id = 0;
         double wx = 0.0;
@@ -101,6 +100,8 @@ struct SharedBridge {
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
         bool mapOnly = false; // kept off the minimap (game pins)
+        bool dimmed = false;  // a collected game pin
+        uint32_t dimStyle = 0;  // filled on the script thread after VISE accepts the look
     };
     std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
 
@@ -146,19 +147,22 @@ struct SharedBridge {
     std::mutex minimapMtx;
     std::vector<MinimapTarget> minimapTargets;
     uint64_t minimapVersion = 0;
+    bool minimapDimCollected = false;
 
-    void setMinimapTargets(std::vector<MinimapTarget>&& targets) {
+    void setMinimapTargets(std::vector<MinimapTarget>&& targets, bool dimCollected = false) {
         std::lock_guard<std::mutex> lk(minimapMtx);
         minimapTargets = std::move(targets);
+        minimapDimCollected = dimCollected;
         ++minimapVersion;
     }
 
     // True (and out filled) when the list changed since seenVersion.
-    bool takeMinimapTargets(uint64_t& seenVersion, std::vector<MinimapTarget>& out) {
+    bool takeMinimapTargets(uint64_t& seenVersion, std::vector<MinimapTarget>& out, bool* dimCollected = nullptr) {
         std::lock_guard<std::mutex> lk(minimapMtx);
         if (seenVersion == minimapVersion) return false;
         seenVersion = minimapVersion;
         out = minimapTargets;
+        if (dimCollected) *dimCollected = minimapDimCollected;
         return true;
     }
 

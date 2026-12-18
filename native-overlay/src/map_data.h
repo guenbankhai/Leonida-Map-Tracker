@@ -194,6 +194,7 @@ public:
         double dist = 0.0;
         const Category* category = nullptr;
         const CategoryGroup* group = nullptr;
+        bool collected = false;
     };
     // pinMode >= 0: only the categories of that pin mode (game pins)
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,

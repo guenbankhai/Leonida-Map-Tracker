@@ -20,6 +20,8 @@ enum class MapSource : int {
 enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Source, Count };
 constexpr int kKeyActions = static_cast<int>(KeyAction::Count);
 
+enum class CollectedDisplay { Hide, Dim };
+
 struct Config {
     UINT menuKey          = 'N';     // Open/close Control Menu
     UINT overlayToggleKey = 'O';     // Show/hide markers on native game map
@@ -43,6 +45,7 @@ struct Config {
     static constexpr int kPinModes = 3;
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
     int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
+    CollectedDisplay collectedDisplay = CollectedDisplay::Hide;  // game pins
     bool showDetailOnHover = true;
     bool hideCollected     = false;
     bool showNearbyHud     = false;

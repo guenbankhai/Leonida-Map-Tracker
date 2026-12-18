@@ -887,6 +887,46 @@ int main(int argc, char** argv) {
     }
     std::printf("[PASS] Overlay window: the mouse wheel goes to the game, to the menu while it is open (copy mode too)\n");
 
+    {
+        // Collected game pins: selection in the active mode and persistence of both settings.
+        using lmap::CollectedDisplay;
+        const auto path = std::filesystem::temp_directory_path() / "leonidanativemap_collected_display_test.ini";
+        auto data = std::make_unique<lmap::MapDataStore>();
+        auto& ds = data->mapgenie;
+        ds.loaded = true;
+        ds.source = lmap::MapSource::MapGenie;
+        ds.categories.resize(2);
+        for (int i = 0; i < 2; ++i) {
+            ds.categories[i].enabled = true;
+            ds.categories[i].pinMode = i;
+        }
+        ds.markers.resize(3);
+        for (int i = 0; i < 3; ++i) {
+            auto& marker = ds.markers[i];
+            marker.catIndex = i == 2 ? 0 : 1;
+            marker.collectedCached = i != 1;
+            marker.progressKey = std::to_string(i);
+            marker.wx = i;
+        }
+        ds.buildWorldGrid();
+
+        lmap::Config written, read;
+        CHECK(written.collectedDisplay == CollectedDisplay::Hide);
+        for (const auto display : {CollectedDisplay::Dim, CollectedDisplay::Hide}) {
+            written.collectedDisplay = display;
+            CHECK(written.save(path));
+            CHECK(read.load(path) && read.collectedDisplay == display);
+            const bool dim = read.collectedDisplay == CollectedDisplay::Dim;
+            std::vector<lmap::MapDataStore::NearbyMarker> pins;
+            data->nearestUncollected(lmap::MapSource::MapGenie, 0.0, 0.0, 100.0, 10, pins, dim, 1);
+            CHECK(pins.size() == (dim ? 2u : 1u));
+            CHECK(pins.back().progressKey == "1" && !pins.back().collected);
+            if (dim) CHECK(pins.front().progressKey == "0" && pins.front().collected);
+        }
+        std::filesystem::remove(path);
+        std::printf("[PASS] Game pins: hide and dim collected pins, collected_display INI round trip\n");
+    }
+
     // 4. Load Gamersky + MapGenie datasets
     lmap::OverlayAppState st;
     st.baseDir = assetsDir;
