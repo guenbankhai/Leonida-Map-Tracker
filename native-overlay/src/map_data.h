@@ -111,6 +111,9 @@ class MapDataStore {
 public:
     Dataset mapgenie;
     ProgressStore progress;
+    BackgroundWriter* writer = nullptr;
+    uint64_t collectedRevision = 0;
+    mutable uint64_t filtersRevision = 0;
     std::filesystem::path progressPath;
     std::filesystem::path filtersPath;  // baseDir/filters.txt, the categories shown on the map
 

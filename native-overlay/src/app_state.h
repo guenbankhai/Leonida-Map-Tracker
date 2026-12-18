@@ -119,7 +119,8 @@ struct OverlayAppState {
         wy = m.wy + (m.positionOverridden ? 0.0 : cfg.offsetWy);
     }
 
-    void saveConfig() const { cfg.save(iniPath); }
+    mutable uint64_t configRevision = 0;
+    void saveConfig() const { ++configRevision; cfg.save(iniPath, data.writer); }
 
     void saveFilters() const {
         if (!data.filtersPath.empty()) data.saveFilters(data.filtersPath);

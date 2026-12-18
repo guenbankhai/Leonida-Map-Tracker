@@ -9,6 +9,8 @@
 
 namespace lmap {
 
+class BackgroundWriter;
+
 // What has a key of its own, chosen in the settings
 enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Count };
 constexpr int kKeyActions = static_cast<int>(KeyAction::Count);
@@ -43,6 +45,7 @@ struct Config {
     int cursorProbe = 0;  // research: 1 marks the map centre and pan target on the map, 2 also logs map object changes (cursor_probe.txt)
     bool overlayCopy = false;  // picture copied to the window (as under Wine), to try that mode on Windows
     bool statProbe = false;  // research: read the statistics of data/stat_probe.txt once, results to stat_probe_results.txt
+    bool perfLog = false;
     bool blipProbe = false;  // research: log the game's own blips after load and pause-map closes, results to blip_probe.txt
     float menuOpacity      = 0.94f;
     int syncDelayMs        = 40;     // Pipeline latency compensation in ms (-50..150, live-tunable via '[' / ']')
@@ -52,12 +55,12 @@ struct Config {
     double offsetWy        = 0.0;
 
     void parseKeys();
-    bool load(const std::filesystem::path& iniPath);
+    bool load(const std::filesystem::path& iniPath, BackgroundWriter* writer = nullptr);
     // After load: use the Windows language when none is set
     void resolveLanguage(const std::filesystem::path& langDir);
     // "english", "French", "cn"… -> "en", "fr", "zh"; any other code kept as written
     static std::string normalizeLanguage(const std::string& value);
-    bool save(const std::filesystem::path& iniPath) const;
+    bool save(const std::filesystem::path& iniPath, BackgroundWriter* writer = nullptr) const;
     bool unread = false;  // the file is there but could not be read: never written over with the defaults
 
     static UINT parseKeyName(const std::string& name, UINT fallback);
@@ -96,6 +99,7 @@ struct ProgressStore {
     ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000);
     // False: not written, the file is as it was. The file it replaces is kept as "<name>.bak".
     bool save(const std::filesystem::path& jsonPath, int tries = 6);
+    bool mergeBeforeSave(const std::filesystem::path& jsonPath);
     // True once after a save that first had to take in a file locked until then.
     bool takeMerged() { return std::exchange(m_merged, false); }
 
@@ -103,8 +107,9 @@ struct ProgressStore {
     // The whole keys still readable in a cut or damaged file
     static void salvage(const std::string& text, std::unordered_set<std::string>& out);
 
-private:
     std::string text() const;
+
+private:
     bool m_locked = false;
     bool m_merged = false;
 };

@@ -1,4 +1,5 @@
 #include "map_data.h"
+#include "background_writer.h"
 #include "json_mini.h"
 #include "safe_file.h"
 #include "vicehook_dyn.h"
@@ -395,6 +396,7 @@ bool MapDataStore::loadFilters(const std::filesystem::path& path) {
 }
 
 bool MapDataStore::saveFilters(const std::filesystem::path& path) const {
+    ++filtersRevision;
     if (m_filtersLocked) return false;
     std::ostringstream f;
     f << "# LeonidaMap filters: <source> TAB <1 shown, 0 hidden> TAB <group> TAB <category>\n";
@@ -403,7 +405,7 @@ bool MapDataStore::saveFilters(const std::filesystem::path& path) const {
         f << "mapgenie\t" << (category.enabled ? '1' : '0') << '\t' << group.name << '\t' << category.name << '\n';
     }
     for (const auto& row : m_otherFilterRows) f << row << '\n';
-    return writeWholeFile(path, f.str());
+    return writer ? writer->submit(path, f.str()) : writeWholeFile(path, f.str());
 }
 
 bool MapDataStore::applyMarkerLanguage(const std::filesystem::path& dataDir, const std::string& code) {
@@ -448,6 +450,7 @@ bool MapDataStore::toggleCollected(const MarkerRef& ref) {
     const Marker* m = getMarker(ref);
     if (!m) return false;
     bool nowCollected = progress.toggle(m->progressKey);
+    ++collectedRevision;
     auto& ds = mapgenie;
     if (ref.index >= 0 && ref.index < static_cast<int>(ds.markers.size())) {
         ds.markers[ref.index].collectedCached = nowCollected;
@@ -462,8 +465,11 @@ bool MapDataStore::toggleCollected(const MarkerRef& ref) {
 
 bool MapDataStore::saveProgress(int tries) {
     std::lock_guard<std::mutex> lk(m_saveMtx);
-    const bool saved = progress.save(progressPath, tries);
+    const bool saved = writer ? progress.mergeBeforeSave(progressPath) &&
+                                  writer->submit(progressPath, progress.text(), true)
+                              : progress.save(progressPath, tries);
     if (progress.takeMerged()) {
+        ++collectedRevision;
         mapgenie.recountCollected(progress);
     }
     if (saved && m_saveFailures > 0) vh::log("Progress: saved again");
@@ -475,6 +481,10 @@ bool MapDataStore::saveProgress(int tries) {
 }
 
 void MapDataStore::retryProgressSave() {
+    if (writer && writer->failures(progressPath) >= 3 && m_saveFailures < 3) {
+        progressNotice = ProgressNotice::NotSaved;
+        m_saveFailures = 3;
+    }
     if (m_progressUnsaved) saveProgress(1);  // again soon: the icons do not wait for it
 }
 
@@ -600,7 +610,10 @@ int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool s
         }
         ++added;
     }
-    if (added > 0 && saveToDisk) saveProgress();
+    if (added > 0) {
+        ++collectedRevision;
+        if (saveToDisk) saveProgress();
+    }
     return added;
 }
 

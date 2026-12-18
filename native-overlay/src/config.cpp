@@ -1,4 +1,5 @@
 #include "config.h"
+#include "background_writer.h"
 #include "ui_strings.h"
 #include "json_mini.h"
 #include "safe_file.h"
@@ -152,7 +153,7 @@ void Config::resolveLanguage(const std::filesystem::path& langDir) {
     if (uiLanguage.empty()) uiLanguage = chooseInitialLanguage(langDir);
 }
 
-bool Config::load(const std::filesystem::path& iniPath) {
+bool Config::load(const std::filesystem::path& iniPath, BackgroundWriter* writer) {
     parseKeys();
     std::string content;
     const FileRead read = readWholeFile(iniPath, content, 2000);
@@ -160,7 +161,7 @@ bool Config::load(const std::filesystem::path& iniPath) {
     if (unread) return false;
     std::istringstream f(content);
     if (read == FileRead::Absent) {
-        save(iniPath);
+        save(iniPath, writer);
         return false;
     }
     std::string line;
@@ -205,6 +206,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             overlayCopy = parseBool(v, false);
         } else if (k == "stat_probe") {
             statProbe = parseBool(v, false);
+        } else if (k == "perf_log") {
+            perfLog = parseBool(v, false);
         } else if (k == "blip_probe") {
             blipProbe = parseBool(v, false);
         } else if (k == "game_sync") {
@@ -227,7 +230,7 @@ bool Config::load(const std::filesystem::path& iniPath) {
     return true;
 }
 
-bool Config::save(const std::filesystem::path& iniPath) const {
+bool Config::save(const std::filesystem::path& iniPath, BackgroundWriter* writer) const {
     if (unread) return false;
     std::ostringstream f;
 
@@ -252,6 +255,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     if (overlayCopy) f << "overlay_copy=1\n";
     if (statProbe) f << "stat_probe=1\n";
     if (blipProbe) f << "blip_probe=1\n";
+    f << "perf_log=" << (perfLog ? 1 : 0) << "\n";
     if (cursorProbe) f << "cursor_probe=" << cursorProbe << "\n";
     f << "menu_opacity=" << menuOpacity << "\n";
     f << "sync_delay_ms=" << syncDelayMs << "\n";
@@ -269,7 +273,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
         if (c == '\n') content += '\r';
         content += c;
     }
-    return writeWholeFile(iniPath, content);
+    return writer ? writer->submit(iniPath, std::move(content)) : writeWholeFile(iniPath, content);
 }
 
 bool ProgressStore::parse(const std::string& text, std::unordered_set<std::string>& out) {
@@ -338,15 +342,17 @@ ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD wa
 std::string ProgressStore::text() const {
     std::string out = "{\"collected\":[";
     bool first = true;
-    for (const auto& k : collected) {
+    std::vector<std::string_view> keys(collected.begin(), collected.end());
+    std::sort(keys.begin(), keys.end());
+    for (const auto key : keys) {
         if (!first) out += ',';
         first = false;
-        out += Json::escape(k);
+        out += Json::escape(std::string(key));
     }
     return out + "]}";
 }
 
-bool ProgressStore::save(const std::filesystem::path& jsonPath, int tries) {
+bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath) {
     if (m_locked) {  // what it holds was never read: taken in first
         ProgressStore disk;
         if (disk.load(jsonPath, 0) == ProgressLoad::Locked) return false;
@@ -354,7 +360,11 @@ bool ProgressStore::save(const std::filesystem::path& jsonPath, int tries) {
         m_merged = true;
         collected.insert(disk.collected.begin(), disk.collected.end());
     }
-    return writeWholeFile(jsonPath, text(), true, tries);
+    return true;
+}
+
+bool ProgressStore::save(const std::filesystem::path& jsonPath, int tries) {
+    return mergeBeforeSave(jsonPath) && writeWholeFile(jsonPath, text(), true, tries);
 }
 
 }  // namespace lmap
