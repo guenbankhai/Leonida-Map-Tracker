@@ -52,6 +52,7 @@ struct Config {
     bool overlayCopy = false;  // picture copied to the window (as under Wine), to try that mode on Windows
     bool statProbe = false;  // research: read the statistics of data/stat_probe.txt once, results to stat_probe_results.txt
     bool minimapBlipCatalog = false;  // research: show the candidates of data/minimap_catalog.txt around the player once
+    bool blipProbe = false;  // research: read the game's own blips (style, sprite, place) a few times, results to blip_probe.txt
     float trackerX         = -1.0f;  // free position in DIPs after a mouse drag; negative = use trackerCorner
     float trackerY         = -1.0f;
     int trackerCorner      = 1;  // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right

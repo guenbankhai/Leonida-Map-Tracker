@@ -8,11 +8,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "blip_probe.h"
 #include "game_build.h"
 #include "game_sync.h"
 #include "overlay_window.h"
@@ -262,6 +265,87 @@ void removeBlip(int handle) {
 
 bool blipExists(int handle) {
     return handle != 0 && vh::invoke<int>(vh::natives::ID_DOES_BLIP_EXIST, static_cast<uint64_t>(static_cast<uint32_t>(handle))) != 0;
+}
+
+// Blip probe: memory that can be read now (committed, neither guard nor no-access). The last
+// region found readable is kept, so the slots of one pool block cost one query.
+struct ReadableCache {
+    uintptr_t lo = 0;
+    uintptr_t hi = 0;
+};
+
+bool memoryReadable(uintptr_t at, size_t size, ReadableCache& cache) {
+    const uintptr_t end = at + size;
+    if (at < 0x10000u || end < at || end > 0x7FFFFFFFFFFFull) return false;
+    if (at >= cache.lo && end <= cache.hi) return true;
+    uintptr_t cursor = at;
+    while (cursor < end) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<LPCVOID>(cursor), &mbi, sizeof(mbi)) == 0) return false;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return false;
+        const uintptr_t regionLo = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        const uintptr_t regionHi = regionLo + mbi.RegionSize;
+        if (cursor == at && regionHi >= end) {
+            cache.lo = regionLo;
+            cache.hi = regionHi;
+        }
+        cursor = regionHi;
+    }
+    return true;
+}
+
+enum class PoolRead { Ok, NoPool, Layout, Fault };
+
+// Read-only walk of the game's blip pool (lmap::kBlipPoolRva). No C++ object to unwind in here:
+// a fault ends the walk under SEH instead of the game.
+PoolRead readBlipPool(uintptr_t poolGlobal, lmap::BlipPoolHeader* header, lmap::ProbeBlip* out, size_t cap,
+                      size_t* count, uint32_t* unreadable) {
+    *count = 0;
+    *unreadable = 0;
+    __try {
+        ReadableCache cache;
+        if (!memoryReadable(poolGlobal, sizeof(uintptr_t), cache)) return PoolRead::NoPool;
+        const uintptr_t pool = *reinterpret_cast<const uintptr_t*>(poolGlobal);
+        if (pool == 0 || !memoryReadable(pool, 0x34u, cache)) return PoolRead::NoPool;
+        std::memcpy(&header->entries, reinterpret_cast<const void*>(pool + 0x00u), sizeof(header->entries));
+        std::memcpy(&header->stride, reinterpret_cast<const void*>(pool + 0x08u), sizeof(header->stride));
+        std::memcpy(&header->count, reinterpret_cast<const void*>(pool + 0x0Cu), sizeof(header->count));
+        std::memcpy(&header->flags, reinterpret_cast<const void*>(pool + 0x28u), sizeof(header->flags));
+        std::memcpy(&header->mask, reinterpret_cast<const void*>(pool + 0x30u), sizeof(header->mask));
+        if (!lmap::blipPoolLayoutOk(*header)) return PoolRead::Layout;
+        if (!memoryReadable(static_cast<uintptr_t>(header->flags), header->count * sizeof(uint32_t), cache)) {
+            return PoolRead::Layout;
+        }
+        const auto* flags = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(header->flags));
+        for (uint32_t i = 0; i < header->count && *count < cap; ++i) {
+            if (!lmap::blipSlotUsed(flags[i], header->mask)) continue;
+            const uintptr_t blip = static_cast<uintptr_t>(header->entries) + static_cast<uintptr_t>(i) * header->stride;
+            if (!memoryReadable(blip, header->stride, cache)) {
+                ++*unreadable;
+                continue;
+            }
+            const auto* bytes = reinterpret_cast<const uint8_t*>(blip);
+            uint32_t handle = 0;
+            std::memcpy(&handle, bytes + lmap::kBlipHandleOff, sizeof(handle));
+            if (!lmap::blipSlotAlive(i, flags[i], header->mask, handle, bytes[lmap::kBlipRemovedOff],
+                                     bytes[lmap::kBlipPublishedOff])) {
+                continue;
+            }
+            lmap::ProbeBlip& b = out[(*count)++];
+            b = lmap::ProbeBlip{};
+            b.handle = handle;
+            std::memcpy(&b.style, bytes + lmap::kBlipStyleOff, sizeof(b.style));
+            std::memcpy(&b.category, bytes + lmap::kBlipCategoryOff, sizeof(b.category));
+            uintptr_t sprite = 0;
+            std::memcpy(&sprite, bytes + lmap::kBlipSpriteOff, sizeof(sprite));
+            if (sprite != 0 && memoryReadable(sprite + 0x08u, sizeof(uint32_t), cache)) {
+                std::memcpy(&b.sprite, reinterpret_cast<const void*>(sprite + 0x08u), sizeof(b.sprite));
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return PoolRead::Fault;
+    }
+    return PoolRead::Ok;
 }
 
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
@@ -538,8 +622,34 @@ void scriptMain() {
         }
     };
 
+    // Research (blip_probe=1): the game's own blips read from its pool, never changed: once 30 s after
+    // the player is there, then after each pause (the scripts stop while the pause map is open), at
+    // most 5 times. Their places are asked 100 a tick on this thread, the results go to blip_probe.txt.
+    const bool blipProbeOn = g_overlay.config().blipProbe && g_bridge.gameVersion == kSyncBuild &&
+                             g_bridge.gameBase != nullptr && vh::nativeAvailable(ID_GET_BLIP_COORDS);
+    if (g_overlay.config().blipProbe) vh::log("Blip probe: %s", blipProbeOn ? "on" : "not on this build");
+    lmap::Dataset probeData;
+    std::unordered_set<uint32_t> probeKnownSprites;
+    std::vector<lmap::ProbeBlip> probeBlips;
+    lmap::BlipPoolHeader probeHeader;
+    size_t probeCursor = 0;
+    size_t probeOwn = 0;
+    uint32_t probeUnreadable = 0;
+    int probeRuns = 0;
+    bool probeReading = false;
+    bool probeStopped = !blipProbeOn;
+    ULONGLONG probeDueMs = 0;
+    ULONGLONG probeLastTickMs = 0;
+
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks;
+        if (!probeStopped) {
+            const ULONGLONG nowMs = GetTickCount64();
+            if (probeLastTickMs != 0 && nowMs - probeLastTickMs > 1500 && probeRuns > 0 && !probeReading) {
+                probeDueMs = nowMs + 2000;
+            }
+            probeLastTickMs = nowMs;
+        }
 
         // 1. While Control Menu is open, block keyboard input to the game (controller untouched)
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
@@ -1110,6 +1220,102 @@ void scriptMain() {
                 if (blipDoneLogs++ < 5) vh::log("Game pins: %zu blips on the map", blips.size());
                 blipPending.clear();
                 blipNext = 0;
+            }
+        }
+
+        // 7. Research: the game's own blips (blip_probe=1)
+        if (!probeStopped && !probeReading && tel.valid && !tel.screenFadedOut) {
+            const ULONGLONG nowMs = GetTickCount64();
+            if (probeDueMs == 0 && probeRuns == 0) probeDueMs = nowMs + 30000;
+            if (probeDueMs != 0 && nowMs >= probeDueMs) {
+                probeDueMs = 0;
+                if (!probeData.loaded) {
+                    probeData.loadFromJson(dataDir / "data" / "mapgenie.json", lmap::MapSource::MapGenie, lmap::ProgressStore{});
+                    std::ifstream spriteFile(dataDir.parent_path().parent_path() / "scripts" / "lib" / "game_ui_sprites.luau");
+                    std::string text((std::istreambuf_iterator<char>(spriteFile)), std::istreambuf_iterator<char>());
+                    for (size_t at = text.find("0x"); at != std::string::npos; at = text.find("0x", at + 2)) {
+                        probeKnownSprites.insert(static_cast<uint32_t>(std::strtoul(text.c_str() + at + 2, nullptr, 16)));
+                    }
+                }
+                probeBlips.assign(lmap::kBlipPoolMaxCount, lmap::ProbeBlip{});
+                size_t read = 0;
+                const PoolRead result = readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
+                                                     &probeHeader, probeBlips.data(), probeBlips.size(), &read, &probeUnreadable);
+                probeBlips.resize(read);
+                if (result != PoolRead::Ok) {
+                    probeStopped = true;
+                    probeBlips.clear();
+                    vh::log("Blip probe: %s, stopped", result == PoolRead::NoPool ? "no blip pool"
+                                                        : result == PoolRead::Layout ? "layout mismatch" : "fault while reading");
+                } else {
+                    std::unordered_set<uint32_t> own;
+                    for (const auto& b : blips) own.insert(static_cast<uint32_t>(b.handle));
+                    for (int handle : catalogHandles) own.insert(static_cast<uint32_t>(handle));
+                    const size_t before = probeBlips.size();
+                    probeBlips.erase(std::remove_if(probeBlips.begin(), probeBlips.end(),
+                                                    [&own](const lmap::ProbeBlip& b) { return own.count(b.handle) != 0; }),
+                                     probeBlips.end());
+                    probeOwn = before - probeBlips.size();
+                    probeCursor = 0;
+                    probeReading = true;
+                    ++probeRuns;
+                    vh::log("Blip probe: run %d, %zu blips of the game (%zu of the mod left out, %u slots unreadable)",
+                            probeRuns, probeBlips.size(), probeOwn, probeUnreadable);
+                }
+            }
+        }
+        if (probeReading) {
+            for (int n = 0; n < 100 && probeCursor < probeBlips.size(); ++n, ++probeCursor) {
+                auto& b = probeBlips[probeCursor];
+                const vh::Vector3 at = vh::invoke<vh::Vector3>(ID_GET_BLIP_COORDS, static_cast<uint64_t>(b.handle));
+                b.x = at.x;
+                b.y = at.y;
+                b.z = at.z;
+            }
+            if (probeCursor >= probeBlips.size()) {
+                probeReading = false;
+                if (probeRuns >= 5) probeStopped = true;
+                std::ofstream out(dataDir / "blip_probe.txt", probeRuns == 1 ? std::ios::trunc : std::ios::app);
+                char line[256];
+                std::snprintf(line, sizeof(line),
+                              "# run %d: player (%.1f, %.1f, %.1f), pool count %u, %zu game blips, %zu of the mod left out, %u slots unreadable\n",
+                              probeRuns, tel.wx, tel.wy, tel.wz, probeHeader.count, probeBlips.size(), probeOwn, probeUnreadable);
+                out << line << "# handle style category sprite x y z sprite_known nearest_mapgenie_category distance_m\n";
+                std::map<uint32_t, int> byStyle, bySprite, byCategory;
+                int atOrigin = 0;
+                for (const auto& b : probeBlips) {
+                    ++byStyle[b.style];
+                    ++bySprite[b.sprite];
+                    ++byCategory[b.category];
+                    if (b.x == 0.0f && b.y == 0.0f) {
+                        ++atOrigin;
+                        continue;
+                    }
+                    const lmap::ProbeMatch match = lmap::nearestMarker(probeData, b.x, b.y, 60.0);
+                    const lmap::Marker* m = match.marker >= 0 ? &probeData.markers[static_cast<size_t>(match.marker)] : nullptr;
+                    const std::string near = m && m->catIndex >= 0
+                        ? probeData.categories[static_cast<size_t>(m->catIndex)].name + " " + std::to_string(static_cast<int>(std::lround(match.dist)))
+                        : "- -";
+                    std::snprintf(line, sizeof(line), "%08X %08X %08X %08X %.1f %.1f %.1f %d ", b.handle, b.style, b.category,
+                                  b.sprite, b.x, b.y, b.z,
+                                  probeKnownSprites.empty() ? -1 : b.sprite == 0 ? 0 : static_cast<int>(probeKnownSprites.count(b.sprite)));
+                    out << line << near << '\n';
+                }
+                auto summary = [&out](const char* name, const std::map<uint32_t, int>& counts) {
+                    out << "# by " << name << ':';
+                    char item[32];
+                    for (const auto& [key, n] : counts) {
+                        std::snprintf(item, sizeof(item), " %08X=%d", key, n);
+                        out << item;
+                    }
+                    out << '\n';
+                };
+                summary("style", byStyle);
+                summary("sprite", bySprite);
+                summary("category", byCategory);
+                out << "# at (0, 0), left out: " << atOrigin << "\n\n";
+                vh::log("Blip probe: run %d written to blip_probe.txt", probeRuns);
+                probeBlips.clear();
             }
         }
 

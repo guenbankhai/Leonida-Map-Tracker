@@ -22,6 +22,7 @@
 #include "../src/json_mini.h"
 #include <sstream>
 #include "../src/app_state.h"
+#include "../src/blip_probe.h"
 #include "../src/input_controller.h"
 #include "../src/key_conflicts.h"
 #include "../src/game_build.h"
@@ -732,6 +733,43 @@ int main(int argc, char** argv) {
         CHECK(std::fabs(out.camCenterX - 2000.0f) < 1.0f);
     }
     std::printf("[PASS] CameraSyncBuffer latency compensation, dedup, resting anchor & stop-decay verified\n");
+
+    {
+        // Blip probe: the pool's slot rule (VISE 0.8.0) and the nearest marker within the distance
+        CHECK(lmap::blipSlotUsed(0x05000003u, 0x3u));
+        CHECK(!lmap::blipSlotUsed(0x05000001u, 0x3u));
+        CHECK(!lmap::blipSlotUsed(0x85000003u, 0x3u));
+        CHECK(lmap::blipSlotAlive(7u, 0x05000003u, 0x3u, (7u << 8u) | 0x05u, 0, 1));
+        CHECK(!lmap::blipSlotAlive(7u, 0x05000003u, 0x3u, (7u << 8u) | 0x06u, 0, 1));
+        CHECK(!lmap::blipSlotAlive(7u, 0x05000003u, 0x3u, (7u << 8u) | 0x05u, 1, 1));
+        CHECK(!lmap::blipSlotAlive(7u, 0x05000003u, 0x3u, (7u << 8u) | 0x05u, 0, 0));
+        lmap::BlipPoolHeader header;
+        header.entries = 0x1000u;
+        header.flags = 0x2000u;
+        header.stride = lmap::kBlipStride;
+        header.count = 4096u;
+        CHECK(lmap::blipPoolLayoutOk(header));
+        header.stride = 0x140u;
+        CHECK(!lmap::blipPoolLayoutOk(header));
+        header.stride = lmap::kBlipStride;
+        header.count = lmap::kBlipPoolMaxCount + 1u;
+        CHECK(!lmap::blipPoolLayoutOk(header));
+
+        lmap::Dataset ds;
+        for (double x : {0.0, 40.0, 100.0}) {
+            lmap::Marker m;
+            m.wx = x;
+            m.wy = 0.0;
+            ds.markers.push_back(m);
+        }
+        ds.buildWorldGrid();
+        ds.loaded = true;
+        const lmap::ProbeMatch near = lmap::nearestMarker(ds, 30.0, 0.0, 60.0);
+        CHECK(near.marker == 1 && std::fabs(near.dist - 10.0) < 1e-9);
+        CHECK(lmap::nearestMarker(ds, 300.0, 0.0, 60.0).marker == -1);
+        CHECK(lmap::nearestMarker(ds, 70.0, 0.0, 25.0).marker == -1);
+        std::printf("[PASS] Blip probe: slot rule of the game's pool, nearest marker within the distance\n");
+    }
 
     {
         // The mouse over the map: Windows sends the wheel to the window under the cursor, so the
