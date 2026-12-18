@@ -1,5 +1,6 @@
 #include "ui_renderer.h"
 #include "setup_guide.h"
+#include "game_pin_look.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,18 @@ namespace lmap {
 
 namespace {
 constexpr float kRowH = 31.0f;
+
+// The same atlas cell used by cutPinIcons for each game blip.
+void drawMapGenieIcon(ID2D1DeviceContext* dc, IconAtlasManager& icons, const Category& cat,
+                      float x, float y, float size, float opacity = 1.0f) {
+    auto* atlas = icons.mapgenieAtlas();
+    const auto& r = cat.iconRect;
+    if (!atlas || !r.valid()) return;
+    const auto src = D2D1::RectF(static_cast<float>(r.x), static_cast<float>(r.y),
+                                static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h));
+    const auto dst = D2D1::RectF(x, y, x + size, y + size);
+    dc->DrawBitmap(atlas, dst, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, src);
+}
 
 bool decimalComma(const OverlayAppState& st) {
     const std::wstring code = st.texts.locale().substr(0, 2);
@@ -75,11 +88,12 @@ bool UiRenderer::init(ID2D1Factory1* d2dFactory, ID2D1DeviceContext* dc) {
     const wchar_t* family = L"Segoe UI";
     float scale = 1.0f;
     DWRITE_FONT_WEIGHT bold = DWRITE_FONT_WEIGHT_BOLD;
+    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
     auto mkFont = [&](float size, DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align,
                       DWRITE_PARAGRAPH_ALIGNMENT valign, bool wrap,
                       Microsoft::WRL::ComPtr<IDWriteTextFormat>& out) {
         m_dwrite->CreateTextFormat(family, nullptr, weight == DWRITE_FONT_WEIGHT_BOLD ? bold : weight,
-                                   DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                   DWRITE_FONT_STYLE_NORMAL, stretch,
                                    size * scale, L"", &out);
         if (out) {
             out->SetTextAlignment(align);
@@ -114,6 +128,37 @@ bool UiRenderer::init(ID2D1Factory1* d2dFactory, ID2D1DeviceContext* dc) {
     m_look = UiLook::Stickers;  // the last one made
     useLook(0);
 
+    using namespace pin_look;
+    // Windows equivalents of the kit's plain and condensed game faces.
+    family = L"Arial";
+    scale = 1.0f / 0.72f;  // convert cap height to em size
+    mkFont(rowCap, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, m_pinRow);
+    mkFont(bodyCap, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true, m_pinBody);
+    if (m_pinBody) {
+        m_pinBody->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, bodyPitch, bodyCap / 0.72f);
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_WORD, 0, 0};
+        Microsoft::WRL::ComPtr<IDWriteInlineObject> dots;
+        m_dwrite->CreateEllipsisTrimmingSign(m_pinBody.Get(), &dots);
+        m_pinBody->SetTrimming(&trim, dots.Get());
+    }
+    family = L"Bahnschrift";
+    stretch = DWRITE_FONT_STRETCH_CONDENSED;
+    mkFont(titleCap, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, m_pinTitle);
+    mkFont(tabCap, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, m_pinTab);
+    mkFont(detailTitleCap, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, m_pinDetailTitle);
+
+    auto gradient = [&](const D2D1_GRADIENT_STOP (&stops)[2], ID2D1LinearGradientBrush** out) {
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &colors))) {
+            dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(1.0f, 0.0f)),
+                                          colors.Get(), out);
+        }
+    };
+    const D2D1_GRADIENT_STOP highlight[] = {{0.0f, raw(text)}, {1.0f, raw(highlightEnd)}};
+    const D2D1_GRADIENT_STOP rule[] = {{0.0f, raw(pink)}, {1.0f, raw(pink, 0.0f)}};
+    gradient(highlight, m_pinHighlight.GetAddressOf());
+    gradient(rule, m_pinRule.GetAddressOf());
+
     dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &m_brush);
     m_pinSprites.init(dc);  // optional: without it, pins keep the direct drawing
     return (m_brush != nullptr);
@@ -133,6 +178,13 @@ void UiRenderer::shutdown() {
     m_fontSetupChoice.Reset();
     m_fontSetupButton.Reset();
     m_fontDesc.Reset();
+    m_pinTitle.Reset();
+    m_pinTab.Reset();
+    m_pinRow.Reset();
+    m_pinDetailTitle.Reset();
+    m_pinBody.Reset();
+    m_pinHighlight.Reset();
+    m_pinRule.Reset();
     m_dwrite.Reset();
     m_d2dFactory.Reset();
 }
@@ -146,6 +198,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     useLook(st.cfg.iconStyle);
     icons.setStyle(st.cfg.iconStyle);
     m_pinSprites.beginFrame();
+    st.detailRect = {};
     st.trackerRect = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 
     dc->BeginDraw();
@@ -185,6 +238,9 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
         if (!(st.menuOpen && st.setupOpen) && st.activeDetailMarker().valid() &&
             !st.cfg.gamePins && ((st.nativeMap.active && st.cfg.overlayEnabled) || st.menuOpen)) {
             renderDetailCard(dc, st, icons, tel);
+        } else if (st.cfg.gamePins && st.cfg.pinInfo == PinInfo::Full &&
+                   st.nativeMap.active && st.cfg.overlayEnabled && !st.menuOpen) {
+            renderPinPopup(dc, st, icons, tel);
         }
 
         // 3. Compact Left-Side Control Menu (leaving the game's live native map visible beside it!)
@@ -279,9 +335,13 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
         }
         for (int i : candidates) {
             const auto& m = ds.markers[i];
-            if (m.catIndex >= 0 && !ds.categories[m.catIndex].enabled) continue;
             bool coll = m.collectedCached;
-            if (st.hidingCollected() && coll) continue;
+            if (st.cfg.gamePins) {
+                if (!st.liveGamePinIds.contains(m.id)) continue;
+            } else {
+                if (m.catIndex >= 0 && !ds.categories[m.catIndex].enabled) continue;
+                if (st.hidingCollected() && coll) continue;
+            }
 
             double wx = 0, wy = 0;
             st.markerWorldPos(m, wx, wy);
@@ -304,8 +364,8 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
         }
     };
 
-    if (st.cfg.source == MapSource::Gamersky || st.cfg.source == MapSource::Both) projectDataset(st.data.gamersky);
-    if (st.cfg.source == MapSource::MapGenie || st.cfg.source == MapSource::Both) projectDataset(st.data.mapgenie);
+    if (!st.cfg.gamePins && st.cfg.source != MapSource::MapGenie) projectDataset(st.data.gamersky);
+    if (st.cfg.gamePins || st.cfg.source != MapSource::Gamersky) projectDataset(st.data.mapgenie);
 
     // Draw Hovered marker & tooltip on top
     if (st.hoveredMarker.valid() && st.hoveredMarker != st.pinnedMarker && !st.cfg.gamePins) {
@@ -931,42 +991,274 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
 // Game pins: the menu of its own. One pin mode at a time, the groups and categories of that mode, two
 // settings. The game's scripts stand still while its map is open: what changes then reaches the map
 // once it is closed.
+void UiRenderer::drawPinText(ID2D1DeviceContext* dc, std::wstring_view label, const D2D1_RECT_F& rect,
+                             IDWriteTextFormat* font, float tracking, D2D1_COLOR_F color,
+                             DWRITE_TEXT_ALIGNMENT alignment) {
+    if (!font || label.empty() || rect.right <= rect.left || rect.bottom <= rect.top) return;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(m_dwrite->CreateTextLayout(label.data(), static_cast<UINT32>(label.size()), font,
+                                         rect.right - rect.left, rect.bottom - rect.top, &layout))) return;
+    layout->SetTextAlignment(alignment);
+    if (tracking != 0.0f) {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout1> spaced;
+        if (SUCCEEDED(layout.As(&spaced))) {
+            spaced->SetCharacterSpacing(0.0f, tracking, 0.0f, {0, static_cast<UINT32>(label.size())});
+        }
+    }
+    m_brush->SetColor(color);
+    dc->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), layout.Get(), m_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void UiRenderer::drawPinHighlight(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect) {
+    using namespace pin_look;
+    m_brush->SetColor(raw(text));
+    const float split = rect.left + (rect.right - rect.left) * highlightSolid;
+    dc->FillRectangle(D2D1::RectF(rect.left, rect.top, m_pinHighlight ? split : rect.right, rect.bottom), m_brush.Get());
+    if (m_pinHighlight) {
+        m_pinHighlight->SetStartPoint(D2D1::Point2F(split, rect.top));
+        m_pinHighlight->SetEndPoint(D2D1::Point2F(rect.right, rect.top));
+        dc->FillRectangle(D2D1::RectF(split, rect.top, rect.right, rect.bottom), m_pinHighlight.Get());
+    }
+}
+
+void UiRenderer::drawPinSwitch(ID2D1DeviceContext* dc, float right, float mid, bool on) {
+    using namespace pin_look;
+    const float left = right - switchWidth, top = mid - switchHeight / 2.0f;
+    const float bottom = mid + switchHeight / 2.0f, radius = switchHeight / 2.0f;
+    m_brush->SetColor(raw(switchEdge));
+    dc->FillRoundedRectangle(round(D2D1::RectF(left, top, right, bottom), radius), m_brush.Get());
+    m_brush->SetColor(on ? raw(pink) : raw(0xFFFFFF, switchOffAlpha));
+    const auto inner = round(D2D1::RectF(left + switchInset, top + switchInset, right - switchInset, bottom - switchInset),
+                             radius - switchInset);
+    if (on) dc->FillRoundedRectangle(inner, m_brush.Get());
+    else dc->DrawRoundedRectangle(inner, m_brush.Get(), switchInset);
+    const auto centre = D2D1::Point2F(on ? right - knobOnOffset : left + knobOffOffset, mid);
+    m_brush->SetColor(raw(switchEdge));
+    dc->FillEllipse(D2D1::Ellipse(centre, knobSize / 2.0f + 1.0f, knobSize / 2.0f + 1.0f), m_brush.Get());
+    m_brush->SetColor(raw(text));
+    dc->FillEllipse(D2D1::Ellipse(centre, knobSize / 2.0f, knobSize / 2.0f), m_brush.Get());
+}
+
 void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                                const PlayerTelemetry& tel) {
-    const float panelW = std::clamp(st.viewW * 0.21f, 330.0f, 395.0f);
-    st.menuRect = D2D1::RectF(20.0f, 54.0f, 20.0f + panelW, st.viewH - 26.0f);
-    drawPanel(dc, st.menuRect, 12.0f, 0.95f * st.cfg.menuOpacity, 0xFF4DA6);
-    const float x0 = st.menuRect.left + 12.0f;
-    const float x1 = st.menuRect.right - 12.0f;
-    float y = st.menuRect.top + 12.0f;
+    using namespace pin_look;
+    const float s = std::min(st.viewH / referenceHeight, st.viewW / panelWidth);
+    if (s <= 0.0f) return;
+    const float mx = st.mouseX / s, my = st.mouseY / s;
+    auto toDip = [s](const D2D1_RECT_F& r) { return D2D1::RectF(r.left * s, r.top * s, r.right * s, r.bottom * s); };
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s));
+    const auto panelRect = D2D1::RectF(0.0f, 0.0f, panelWidth, st.viewH / s);
+    st.menuRect = toDip(panelRect);
+    m_brush->SetColor(raw(panel, panelAlpha * st.cfg.menuOpacity));
+    dc->FillRectangle(panelRect, m_brush.Get());
 
-    const std::wstring title = tr(st, "pins.title");
-    m_brush->SetColor(rgba(0x38E8FF, 1.0f));
-    dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), m_fontTitle.Get(),
-                 D2D1::RectF(x0, y, x1 - 76.0f, y + 24.0f), m_brush.Get());
-    const D2D1_RECT_F langR = D2D1::RectF(x1 - 74.0f, y, x1 - 30.0f, y + 24.0f);
-    drawPillButton(dc, st, BTN_LANG_TOGGLE, langR, languageShortLabel(st.texts).c_str(), true,
-                   ptIn(langR, st.mouseX, st.mouseY), 0x38E8FF);
-    const D2D1_RECT_F closeR = D2D1::RectF(x1 - 26.0f, y, x1, y + 24.0f);
-    drawPillButton(dc, st, BTN_CLOSE_MENU, closeR, L"✕", false, ptIn(closeR, st.mouseX, st.mouseY), 0xFF5E7E);
-    y += 32.0f;
+    const float right = panelWidth - inset;
+    drawPinText(dc, tr(st, "pins.title"), D2D1::RectF(inset, titleTop - 7.0f, right - 110.0f, tabTop),
+                m_pinTitle.Get(), titleTracking, raw(text));
+    auto tab = [&](int id, const D2D1_RECT_F& r, std::wstring_view label, bool active = false) {
+        st.buttons.push_back({id, toDip(r)});
+        const bool hovered = ptIn(r, mx, my);
+        m_brush->SetColor(raw(0xFFFFFF, tabFillAlpha));
+        dc->FillRectangle(r, m_brush.Get());
+        m_brush->SetColor(raw(0xFFFFFF, tabEdgeAlpha));
+        dc->DrawRectangle(r, m_brush.Get());
+        if (hovered) drawPinHighlight(dc, r);
+        if (active) {
+            m_brush->SetColor(raw(pink));
+            dc->FillRectangle(D2D1::RectF(r.left, r.bottom - ruleHeight, r.right, r.bottom), m_brush.Get());
+        }
+        drawPinText(dc, label, r, m_pinTab.Get(), tabTracking, raw(hovered ? panel : text), DWRITE_TEXT_ALIGNMENT_CENTER);
+    };
+    constexpr float closeWidth = 34.0f, languageWidth = 54.0f;
+    const float headerBottom = titleTop + tabHeight;
+    tab(BTN_LANG_TOGGLE, D2D1::RectF(right - closeWidth - tabGap - languageWidth, titleTop,
+                                   right - closeWidth - tabGap, headerBottom), languageShortLabel(st.texts));
+    tab(BTN_CLOSE_MENU, D2D1::RectF(right - closeWidth, titleTop, right, headerBottom), L"\u00D7");
 
-    const char* modeKeys[Config::kPinModes] = {"pins.mode.services", "pins.mode.loot", "pins.mode.challenges"};
-    const float modeW = (x1 - x0 - 10.0f) / Config::kPinModes;
-    for (int m = 0; m < Config::kPinModes; ++m) {
-        const D2D1_RECT_F r = D2D1::RectF(x0 + m * (modeW + 5.0f), y, x0 + m * (modeW + 5.0f) + modeW, y + 28.0f);
-        drawPillButton(dc, st, BTN_PIN_MODE_0 + m, r, tr(st, modeKeys[m]), st.cfg.pinMode == m,
-                       ptIn(r, st.mouseX, st.mouseY), 0x38E8FF);
+    const char* modeKeys[] = {"pins.mode.services", "pins.mode.loot", "pins.mode.challenges"};
+    const float modeWidth = (right - inset - 2.0f * tabGap) / Config::kPinModes;
+    for (int mode = 0; mode < Config::kPinModes; ++mode) {
+        const float x = inset + mode * (modeWidth + tabGap);
+        tab(BTN_PIN_MODE_0 + mode, D2D1::RectF(x, tabTop, x + modeWidth, tabTop + tabHeight),
+            tr(st, modeKeys[mode]), st.cfg.pinMode == mode);
     }
-    y += 36.0f;
 
-    const std::wstring note = tr(st, st.nativeMap.active ? "pins.apply_on_close" : "pins.hint");
-    m_brush->SetColor(st.nativeMap.active ? rgba(0xFFAA3B, 1.0f) : rgba(0x9BB0CE, 0.92f));
-    dc->DrawText(note.c_str(), static_cast<UINT32>(note.size()), m_fontSmall.Get(),
-                 D2D1::RectF(x0, y, x1, y + 34.0f), m_brush.Get());
-    y += 38.0f;
+    st.rebuildMenuRows(tel);
+    const auto list = D2D1::RectF(inset, listTop, right, listBottom);
+    st.listRect = toDip(list);
+    st.listRowHeight = rowPitch * s;
+    constexpr float groupValueWidth = 76.0f;
+    const float valueRight = right - rowInset;
+    st.groupToggleLeft = (valueRight - groupValueWidth) * s;
+    const float listHeight = list.bottom - list.top;
+    const float totalHeight = static_cast<float>(st.menuRows.size()) * rowPitch;
+    st.listMaxScroll = std::max(0.0f, totalHeight - listHeight) * s;
+    st.listScroll = std::clamp(st.listScroll, 0.0f, st.listMaxScroll);
+    const float scroll = st.listScroll / s;
+    dc->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
 
-    renderMenuList(dc, st, icons, tel, y, st.menuRect.bottom - 8.0f);
+    const int first = static_cast<int>(scroll / rowPitch);
+    const int end = std::min(static_cast<int>(st.menuRows.size()), static_cast<int>((scroll + listHeight) / rowPitch) + 1);
+    const auto& ds = st.data.mapgenie;
+    for (int i = first; i < end; ++i) {
+        const auto& row = st.menuRows[i];
+        const float y = list.top + i * rowPitch - scroll;
+        const float mid = y + highlightHeight / 2.0f;
+        const auto r = D2D1::RectF(list.left, y, list.right, y + highlightHeight);
+        const bool hovered = ptIn(r, mx, my) && ptIn(list, mx, my);
+        if (hovered) drawPinHighlight(dc, r);
+        m_brush->SetColor(raw(0xFFFFFF, dividerAlpha));
+        dc->FillRectangle(D2D1::RectF(r.left, r.bottom, r.right, r.bottom + lineHeight), m_brush.Get());
+        const auto ink = raw(hovered ? panel : text);
+        auto label = [&](std::wstring_view word, float x, float endX, D2D1_COLOR_F color,
+                         DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING) {
+            drawPinText(dc, word, D2D1::RectF(x, r.top, endX, r.bottom), m_pinRow.Get(), rowTracking, color, alignment);
+        };
+        const float labelX = r.left + rowInset;
+        if (row.kind == MenuListRow::Kind::Group) {
+            const auto& group = ds.groups[row.groupIdx];
+            const Category* representative = nullptr;
+            int enabled = 0, total = 0;
+            for (int ci : group.categoryIndices) {
+                const auto& cat = ds.categories[ci];
+                if (cat.pinMode != st.cfg.pinMode) continue;
+                if (!representative) representative = &cat;
+                ++total;
+                if (cat.enabled) ++enabled;
+            }
+            label(group.expanded ? L"\u2304" : L"\u203A", labelX, labelX + 17.0f, ink);
+            if (representative) drawMapGenieIcon(dc, icons, *representative, labelX + 20.0f, mid - iconSize / 2.0f, iconSize);
+            label(group.displayName(), labelX + 54.0f, valueRight - groupValueWidth - 8.0f, ink);
+            const auto toggle = D2D1::RectF(valueRight - groupValueWidth, mid - tabHeight / 2.0f,
+                                           valueRight, mid + tabHeight / 2.0f);
+            m_brush->SetColor(raw(hovered ? panel : (enabled ? pink : text), hovered ? 0.5f : (enabled ? 0.8f : tabEdgeAlpha)));
+            dc->DrawRectangle(toggle, m_brush.Get());
+            label(std::to_wstring(enabled) + L"/" + std::to_wstring(total), toggle.left, toggle.right, ink, DWRITE_TEXT_ALIGNMENT_CENTER);
+        } else if (row.kind == MenuListRow::Kind::Category) {
+            const auto& cat = ds.categories[row.catIdx];
+            const float boxX = labelX + 20.0f, boxY = mid - checkboxSize / 2.0f;
+            const auto box = D2D1::RectF(boxX, boxY, boxX + checkboxSize, boxY + checkboxSize);
+            m_brush->SetColor(cat.enabled ? raw(pink) : ink);
+            if (cat.enabled) {
+                dc->FillRectangle(box, m_brush.Get());
+                m_brush->SetColor(raw(panel));
+                dc->DrawLine(D2D1::Point2F(boxX + 5.0f, mid), D2D1::Point2F(boxX + 10.0f, mid + 5.0f), m_brush.Get(), 2.0f);
+                dc->DrawLine(D2D1::Point2F(boxX + 10.0f, mid + 5.0f), D2D1::Point2F(boxX + 19.0f, mid - 5.0f), m_brush.Get(), 2.0f);
+            } else {
+                dc->DrawRectangle(box, m_brush.Get());
+            }
+            const float iconX = box.right + 8.0f;
+            drawMapGenieIcon(dc, icons, cat, iconX, mid - iconSize / 2.0f, iconSize, cat.enabled ? 1.0f : 0.65f);
+            label(cat.displayName(), iconX + iconSize + 10.0f, valueRight - 84.0f, cat.enabled || hovered ? ink : raw(muted));
+            label(std::to_wstring(cat.collectedCount) + L"/" + std::to_wstring(cat.totalCount),
+                  valueRight - 80.0f, valueRight, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        } else {
+            const char* key = "ui.hide_collected_markers";
+            bool on = st.cfg.hideCollected;
+            std::wstring value = tr(st, on ? "ui.on_2" : "ui.off");
+            if (row.settingId == SET_TELEPORT_KEY) {
+                key = "pins.teleport_key";
+                on = st.cfg.quickTeleportKey != 0;
+                value = on ? st.actionLabel(KeyAction::Teleport) : tr(st, "ui.off");
+            } else if (row.settingId == SET_PIN_INFO) {
+                key = "pins.pin_info";
+                on = st.cfg.pinInfo == PinInfo::Full;
+                value = tr(st, on ? "pins.pin_info.full" : "pins.pin_info.simple");
+            }
+            const float valueEnd = valueRight - switchWidth - switchGap;
+            const float valueStart = valueEnd - 112.0f;
+            label(tr(st, key), labelX, valueStart - 8.0f, ink);
+            label(value, valueStart, valueEnd, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            drawPinSwitch(dc, valueRight, mid, on);
+        }
+    }
+    dc->PopAxisAlignedClip();
+
+    if (st.listMaxScroll > 0.0f) {
+        const float height = std::max(thumbWidth, listHeight * listHeight / totalHeight);
+        const float top = list.top + (listHeight - height) * st.listScroll / st.listMaxScroll;
+        m_brush->SetColor(raw(0xFFFFFF, thumbAlpha));
+        dc->FillRectangle(D2D1::RectF(right + thumbGap, top, right + thumbGap + thumbWidth, top + height), m_brush.Get());
+    }
+    m_brush->SetColor(raw(0xFFFFFF, dividerAlpha));
+    dc->FillRectangle(D2D1::RectF(inset, 956.0f, right, 957.0f), m_brush.Get());
+    const char* note = st.nativeMap.active ? "pins.apply_on_close" : "pins.hint";
+    drawPinText(dc, tr(st, note), D2D1::RectF(inset, 961.0f, right, referenceHeight - 5.0f),
+                m_pinBody.Get(), 0.0f, raw(st.nativeMap.active ? text : muted));
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+}
+
+void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                                const PlayerTelemetry& tel) {
+    using namespace pin_look;
+    const auto ref = st.hoveredMarker;
+    if (!ref.valid() || std::none_of(st.visiblePins.begin(), st.visiblePins.end(),
+                                    [&](const ProjectedPin& pin) { return pin.ref == ref; })) return;
+    const auto* marker = st.data.getMarker(ref);
+    const auto* category = st.data.getCategory(ref);
+    if (!marker || !category || !m_pinBody) return;
+    const auto& ds = st.data.mapgenie;
+    const auto& group = ds.groups[category->groupIndex];
+    const auto* region = ds.nearestRegion(marker->tx, marker->ty);
+    const float s = std::min(st.viewH / referenceHeight, st.viewW / (popupWidth + 2.0f * popupGap));
+    if (s <= 0.0f) return;
+
+    const float contentWidth = popupWidth - 2.0f * detailPad;
+    const auto& desc = marker->displayDescription();
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> body;
+    float bodyHeight = 0.0f;
+    if (!desc.empty() && SUCCEEDED(m_dwrite->CreateTextLayout(desc.data(), static_cast<UINT32>(desc.size()),
+                                                            m_pinBody.Get(), contentWidth, descriptionMaxHeight, &body))) {
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(body->GetMetrics(&metrics))) bodyHeight = std::min(metrics.height, descriptionMaxHeight);
+    }
+    const bool showTeleport = st.cfg.quickTeleportKey != 0;
+    const float height = 2.0f * detailPad + 4.0f * bodyPitch + ruleHeight + 12.0f +
+                         bodyHeight + (showTeleport ? bodyPitch : 0.0f);
+    const auto bounds = popupRect(st.viewW / s, st.viewH / s, st.mouseX / s, st.mouseY / s, popupWidth, height, popupGap);
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s));
+    m_brush->SetColor(raw(panel, panelAlpha));
+    dc->FillRectangle(bounds, m_brush.Get());
+    const float x = bounds.left + detailPad, right = bounds.right - detailPad;
+    float y = bounds.top + detailPad;
+    drawMapGenieIcon(dc, icons, *category, x, y + (bodyPitch - detailIcon) / 2.0f, detailIcon);
+    drawPinText(dc, marker->displayTitle(), D2D1::RectF(x + detailIconGap, y, right, y + bodyPitch),
+                m_pinDetailTitle.Get(), titleTracking, raw(text));
+    y += bodyPitch;
+    auto line = [&](std::wstring_view label, D2D1_COLOR_F ink) {
+        drawPinText(dc, label, D2D1::RectF(x, y, right, y + bodyPitch), m_pinRow.Get(), 0.0f, ink);
+        y += bodyPitch;
+    };
+    line(category->displayName() + L"  \u00B7  " + group.displayName(), raw(text));
+    line(std::wstring(tr(st, "pins.popup.region")) + L": " + (region ? region->wname : L"\u2013"), raw(muted));
+
+    const float solidRight = x + ruleSolid;
+    m_brush->SetColor(raw(pink));
+    dc->FillRectangle(D2D1::RectF(x, y, m_pinRule ? solidRight : right, y + ruleHeight), m_brush.Get());
+    if (m_pinRule) {
+        m_pinRule->SetStartPoint(D2D1::Point2F(solidRight, y));
+        m_pinRule->SetEndPoint(D2D1::Point2F(right, y));
+        dc->FillRectangle(D2D1::RectF(solidRight, y, right, y + ruleHeight), m_pinRule.Get());
+    }
+    y += ruleHeight + 12.0f;
+    if (body && bodyHeight > 0.0f) {
+        m_brush->SetColor(raw(text));
+        dc->DrawTextLayout(D2D1::Point2F(x, y), body.Get(), m_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        y += bodyHeight;
+    }
+
+    std::wstring status = tr(st, marker->collectedCached ? "pins.popup.collected" : "pins.popup.not_collected");
+    double wx = 0.0, wy = 0.0;
+    st.markerWorldPos(*marker, wx, wy);
+    status += L"  \u00B7  " + std::wstring(tr(st, "pins.popup.distance")) + L": ";
+    status += tel.valid ? formatDist(distanceMeters(tel.wx, tel.wy, wx, wy)) : L"\u2013";
+    line(status, raw(text));
+    if (showTeleport) {
+        std::wstring hint = tr(st, "pins.popup.teleport");
+        if (hint.starts_with(L"G")) hint.replace(0, 1, st.actionLabel(KeyAction::Teleport));
+        line(hint, raw(pink));
+    }
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
 // The scrolling list of the menu between top and bottom: filters, search results, checklist or settings
@@ -974,6 +1266,8 @@ void UiRenderer::renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
                                 const PlayerTelemetry& tel, float top, float bottom) {
     st.rebuildMenuRows(tel);
     st.listRect = D2D1::RectF(st.menuRect.left + 6.0f, top, st.menuRect.right - 6.0f, bottom);
+    st.listRowHeight = kRowH;
+    st.groupToggleLeft = st.listRect.right - 66.0f;
     float listH = std::max(1.0f, st.listRect.bottom - st.listRect.top);
     float totalH = static_cast<float>(st.menuRows.size()) * kRowH;
     st.listMaxScroll = std::max(0.0f, totalH - listH);
@@ -1014,7 +1308,6 @@ void UiRenderer::renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
             int enabledCats = 0;
             size_t groupCats = 0;  // with game pins, those of the shown mode
             for (int ci : g.categoryIndices) {
-                if (st.cfg.gamePins && ds.categories[ci].pinMode != st.cfg.pinMode) continue;
                 ++groupCats;
                 if (ds.categories[ci].enabled) ++enabledCats;
             }

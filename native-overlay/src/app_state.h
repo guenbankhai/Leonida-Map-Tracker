@@ -104,6 +104,7 @@ enum ButtonId : int {
     SET_ICON_STYLE = 63,
     SET_UI_SCALE = 64,  // size of the menu, card, tracker and messages
     SET_TELEPORT_KEY = 65,  // game pins: the teleport key on (G) or off
+    SET_PIN_INFO = 66,
     BTN_PIN_MODE_0 = 190,   // game pins: one for each pin mode
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
@@ -150,12 +151,15 @@ struct OverlayAppState {
     float viewH = 1080.0f;
     D2D1_RECT_F menuRect{};
     D2D1_RECT_F listRect{};
+    float listRowHeight = 31.0f;
+    float groupToggleLeft = 0.0f;
     D2D1_RECT_F detailRect{};
     D2D1_RECT_F trackerRect{};  // empty when the collection tracker is not drawn this frame
     std::vector<HitButton> buttons;
 
     // Projected pins cached each frame for instant hover picking
     std::vector<ProjectedPin> visiblePins;
+    std::unordered_set<int64_t> liveGamePinIds;
 
     // Control Menu & Interaction State (pure Keyboard & Mouse)
     bool menuOpen = false;
@@ -393,7 +397,7 @@ struct OverlayAppState {
                     menuRows.push_back(cr);
                 }
             }
-            for (int id : {SET_HIDE_COLLECTED, SET_TELEPORT_KEY}) {
+            for (int id : {SET_HIDE_COLLECTED, SET_TELEPORT_KEY, SET_PIN_INFO}) {
                 MenuListRow r;
                 r.kind = MenuListRow::Kind::SettingItem;
                 r.settingId = id;

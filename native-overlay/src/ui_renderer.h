@@ -1,7 +1,8 @@
 #pragma once
 #include <array>
 #include <d2d1_1.h>
-#include <dwrite.h>
+#include <dwrite_1.h>
+#include <string_view>
 #include <wrl/client.h>
 #include "app_state.h"
 #include "pin_sprites.h"
@@ -32,6 +33,13 @@ private:
                            const PlayerTelemetry& tel);
     void renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                        const PlayerTelemetry& tel);
+    void renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                        const PlayerTelemetry& tel);
+    void drawPinText(ID2D1DeviceContext* dc, std::wstring_view text, const D2D1_RECT_F& rect,
+                     IDWriteTextFormat* font, float tracking, D2D1_COLOR_F color,
+                     DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING);
+    void drawPinHighlight(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect);
+    void drawPinSwitch(ID2D1DeviceContext* dc, float right, float mid, bool on);
     void renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                         const PlayerTelemetry& tel, float top, float bottom);
     void renderSetup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons);
@@ -83,6 +91,8 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_fontSetupChoice;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_fontSetupButton;
 
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_pinTitle, m_pinTab, m_pinRow, m_pinDetailTitle, m_pinBody;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_pinHighlight, m_pinRule;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brush;
 
     // Scratch buffer for grid query results in renderNativeMapPins (reused per frame).

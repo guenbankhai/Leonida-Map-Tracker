@@ -100,6 +100,7 @@ struct Dataset {
     std::vector<std::vector<int>> worldGrid;
 
     bool loadFromJson(const std::filesystem::path& path, MapSource src, const ProgressStore& progress);
+    const RegionLabel* nearestRegion(double tx, double ty) const;
     void applyPresetCoreCollectibles();
     void setAllCategories(bool enabled);
     // Shows or hides the whole group, or only its categories of this pin mode (>= 0)
@@ -192,6 +193,7 @@ public:
         double wx = 0.0;
         double wy = 0.0;
         double dist = 0.0;
+        int64_t markerId = 0;
         const Category* category = nullptr;
         const CategoryGroup* group = nullptr;
     };

@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "blip_probe.h"
 #include "game_progress.h"
@@ -101,6 +102,7 @@ struct SharedBridge {
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
         bool mapOnly = false; // kept off the minimap (game pins)
+        int64_t mapGenieId = 0;  // marker represented by a pause-map pin
     };
     std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
 
@@ -159,6 +161,25 @@ struct SharedBridge {
         if (seenVersion == minimapVersion) return false;
         seenVersion = minimapVersion;
         out = minimapTargets;
+        return true;
+    }
+
+    // Acknowledged pause-map pins, including those still on the open map after a filter change.
+    std::unordered_set<int64_t> liveMapGenieIds;
+    uint64_t liveMapGenieVersion = 0;
+
+    void setLiveMapGenieIds(std::unordered_set<int64_t>&& ids) {
+        std::lock_guard<std::mutex> lk(minimapMtx);
+        if (liveMapGenieIds == ids) return;
+        liveMapGenieIds = std::move(ids);
+        ++liveMapGenieVersion;
+    }
+
+    bool takeLiveMapGenieIds(uint64_t& seen, std::unordered_set<int64_t>& out) {
+        std::lock_guard<std::mutex> lk(minimapMtx);
+        if (seen == liveMapGenieVersion) return false;
+        seen = liveMapGenieVersion;
+        out = liveMapGenieIds;
         return true;
     }
 
