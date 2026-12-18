@@ -817,6 +817,7 @@ int main(int argc, char** argv) {
     lmap::OverlayAppState st;
     st.baseDir = assetsDir;
     st.cfg = cfg;
+    st.cfg.gamePins = false;
     st.nativeMap = snap;
     CHECK(st.data.loadAll(assetsDir));
     CHECK(st.data.gamersky.markers.size() > 4000);
@@ -1219,6 +1220,8 @@ int main(int argc, char** argv) {
                 st.data.mapgenie.recountCollected(st.data.progress);
                 st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby);
                 for (const auto& n : nearby) CHECK(n.progressKey != target->progressKey);
+                st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby, true);
+                CHECK(!nearby.empty() && nearby.front().progressKey == target->progressKey);
                 st.data.progress.collected.erase(target->progressKey);
                 st.data.mapgenie.recountCollected(st.data.progress);
                 ds.categories[target->catIndex].enabled = wasEnabled;
@@ -2889,6 +2892,7 @@ int main(int argc, char** argv) {
         st.iniPath = tmpDir / "test.ini";
         st.data.progressPath = tmpDir / "progress.json";
         st.cfg = Config{};
+        st.cfg.gamePins = false;
         st.cfg.parseKeys();
         st.cfg.source = MapSource::MapGenie;
         st.nativeMap.active = true;

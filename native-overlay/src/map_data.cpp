@@ -691,7 +691,7 @@ std::string MapDataStore::nearestKeyAlong(const std::vector<std::string>& keys,
 }
 
 void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
-                                      size_t maxCount, std::vector<NearbyMarker>& out) const {
+                                      size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected) const {
     out.clear();
     if (maxCount == 0) return;
     std::vector<int> candidates;
@@ -702,7 +702,7 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
         for (int idx : candidates) {
             const Marker& m = ds->markers[idx];
             if (m.catIndex < 0 || m.catIndex >= static_cast<int>(ds->categories.size())) continue;
-            if (!ds->categories[m.catIndex].enabled || m.collectedCached) continue;
+            if (!ds->categories[m.catIndex].enabled || (m.collectedCached && !withCollected)) continue;
             const double dist = std::hypot(m.wx - wx, m.wy - wy);
             if (dist > maxDist) continue;
             const Category& cat = ds->categories[m.catIndex];

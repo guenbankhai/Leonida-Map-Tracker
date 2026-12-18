@@ -82,6 +82,7 @@ struct SharedBridge {
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
     };
+    std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
     std::mutex minimapMtx;
     std::vector<MinimapTarget> minimapTargets;
     uint64_t minimapVersion = 0;

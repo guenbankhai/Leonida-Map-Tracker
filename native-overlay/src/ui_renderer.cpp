@@ -183,7 +183,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
 
         // 2. Floating Walkthrough Detail Card (shown when hovering a pin on native map OR pinning from menu)
         if (!(st.menuOpen && st.setupOpen) && st.activeDetailMarker().valid() &&
-            ((st.nativeMap.active && st.cfg.overlayEnabled) || st.menuOpen)) {
+            ((st.nativeMap.active && st.cfg.overlayEnabled && !st.cfg.gamePins) || st.menuOpen)) {
             renderDetailCard(dc, st, icons, tel);
         }
 
@@ -195,7 +195,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
         }
 
         // 4. Transient toast feedback
-        if (st.toastTimer > 0.0 && !st.toastText.empty()) {
+        if (st.toastTimer > 0.0 && !st.toastText.empty() && (st.menuOpen || !st.cfg.gamePins)) {
             renderToast(dc, st);
         }
     }
@@ -289,6 +289,7 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
 
             MarkerRef ref{ds.source, i};
             st.visiblePins.push_back({ref, sx, sy, coll});
+            if (st.cfg.gamePins) continue;  // the game draws them as its own blips
 
             if (ref == st.hoveredMarker || ref == st.pinnedMarker) continue;  // draw highlighted on top later
             const Category* cat = (m.catIndex >= 0) ? &ds.categories[m.catIndex] : nullptr;
@@ -305,7 +306,7 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
     if (st.cfg.source == MapSource::MapGenie || st.cfg.source == MapSource::Both) projectDataset(st.data.mapgenie);
 
     // Draw Hovered marker & tooltip on top
-    if (st.hoveredMarker.valid() && st.hoveredMarker != st.pinnedMarker) {
+    if (st.hoveredMarker.valid() && st.hoveredMarker != st.pinnedMarker && !st.cfg.gamePins) {
         if (const Marker* m = st.data.getMarker(st.hoveredMarker)) {
             double wx = 0, wy = 0;
             st.markerWorldPos(*m, wx, wy);

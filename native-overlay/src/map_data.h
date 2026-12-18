@@ -191,7 +191,7 @@ public:
         const CategoryGroup* group = nullptr;
     };
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
-                            size_t maxCount, std::vector<NearbyMarker>& out) const;
+                            size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 

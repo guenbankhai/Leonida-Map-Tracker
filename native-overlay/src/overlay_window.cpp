@@ -517,7 +517,9 @@ void OverlayWindow::threadMain() {
     MinimapIconRules iconRules;
     if (!iconRules.load(m_state.baseDir / "data" / "minimap_icons.txt")) iconRules.loadDefaults();
     vh::log("Minimap blips: %zu icon rule(s)", iconRules.rules().size());
-    if (m_state.cfg.minimapBlips > 0) {
+    if (m_state.cfg.gamePins) {
+        vh::log("Game pins: on, a game blip on every shown marker, drawn icons off");
+    } else if (m_state.cfg.minimapBlips > 0) {
         vh::log("Minimap blips: up to %d within %d m, style %s",
                 m_state.cfg.minimapBlips, m_state.cfg.minimapBlipRange, m_state.cfg.minimapBlipStyle.c_str());
     }
@@ -838,11 +840,14 @@ void OverlayWindow::threadMain() {
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
             // Drawn by the game: they need neither this window nor the markers on the map
-            const bool wanted = m_state.cfg.minimapBlips > 0 && tel.valid;
+            const bool gamePins = m_state.cfg.gamePins;
+            const bool wanted = tel.valid && (gamePins ? m_state.cfg.overlayEnabled : m_state.cfg.minimapBlips > 0);
             if (wanted) {
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
-                                                static_cast<double>(m_state.cfg.minimapBlipRange),
-                                                static_cast<size_t>(m_state.cfg.minimapBlips), minimapNear);
+                                                gamePins ? 1.0e7 : static_cast<double>(m_state.cfg.minimapBlipRange),
+                                                gamePins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
+                                                         : static_cast<size_t>(m_state.cfg.minimapBlips),
+                                                minimapNear, gamePins && !m_state.hidingCollected());
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
                 for (const auto& n : minimapNear) {

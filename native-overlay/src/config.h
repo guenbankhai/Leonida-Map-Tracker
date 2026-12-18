@@ -38,6 +38,7 @@ struct Config {
     MapSource source       = MapSource::MapGenie;
     bool sourceInIni       = false;  // "source" read from the .ini: the language does not choose it
     bool overlayEnabled    = true;
+    bool gamePins          = true;   // markers shown as the game's own blips instead of drawn icons
     bool showDetailOnHover = true;
     bool hideCollected     = false;
     bool showNearbyHud     = false;

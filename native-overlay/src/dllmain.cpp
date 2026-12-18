@@ -202,7 +202,9 @@ void tickTeleport(ActiveTeleport& tp) {
         holdAt(tp, vh::Vector3{tp.hold.x, tp.hold.y, finalZ, 0.0f});
         releaseTeleport(tp);
         if (!floor.hasGround) tp.watchUntilMs = nowMs + 5000;
-        vh::notify(lmap::formatTeleportDone(tp.req.doneFormat, tp.req.label, tp.hold.x, tp.hold.y, finalZ).c_str());
+        if (!g_overlay.config().gamePins) {
+            vh::notify(lmap::formatTeleportDone(tp.req.doneFormat, tp.req.label, tp.hold.x, tp.hold.y, finalZ).c_str());
+        }
         return;
     }
 
@@ -484,6 +486,9 @@ void scriptMain() {
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
     std::vector<LiveBlip>& blips = g_blips;
     std::vector<lmap::SharedBridge::MinimapTarget> blipTargets;
+    std::vector<size_t> blipPending;  // indexes into blipTargets still to be made, a batch per tick
+    size_t blipNext = 0;
+    int blipDoneLogs = 0;
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
     std::unordered_map<int, int> blipLogged;  // icon rule -> blips written to the log
@@ -977,6 +982,8 @@ void scriptMain() {
                 if (blipExists(b.handle)) removeBlip(b.handle);
             }
             blips.clear();
+            blipPending.clear();
+            blipNext = 0;
             const float z = static_cast<float>(tel.wz);
             for (size_t i = 0; i < catalogNames.size() && i < 48; ++i) {
                 const int ring = static_cast<int>(i / 12);
@@ -1021,34 +1028,36 @@ void scriptMain() {
         }
 
         // 6b. Usual blips on the nearest uncollected markers
-        if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut &&
-            g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
-            const float z = static_cast<float>(tel.wz);
-            std::vector<bool> targetDone(blipTargets.size(), false);
+        if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut) {
+          if (g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
+            std::unordered_set<uint64_t> wantedIds;
+            wantedIds.reserve(blipTargets.size());
+            for (const auto& t : blipTargets) wantedIds.insert(t.id);
+            std::unordered_set<uint64_t> keptIds;
             for (auto& b : blips) {
-                b.keep = false;
                 // A blip the game dropped by itself (another save loaded) is simply forgotten
                 if (!blipExists(b.handle)) {
                     b.handle = 0;
                     continue;
                 }
-                for (size_t i = 0; i < blipTargets.size(); ++i) {
-                    if (!targetDone[i] && blipTargets[i].id == b.targetId) {
-                        targetDone[i] = true;
-                        b.keep = true;
-                        break;
-                    }
-                }
-                if (!b.keep) {
+                if (wantedIds.count(b.targetId) == 0) {
                     removeBlip(b.handle);
                     b.handle = 0;
+                    continue;
                 }
+                keptIds.insert(b.targetId);
             }
             blips.erase(std::remove_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.handle == 0; }),
                         blips.end());
+            blipPending.clear();
+            blipNext = 0;
             for (size_t i = 0; i < blipTargets.size(); ++i) {
-                if (targetDone[i]) continue;
-                const auto& target = blipTargets[i];
+                if (keptIds.insert(blipTargets[i].id).second) blipPending.push_back(i);
+            }
+          }
+            const float z = static_cast<float>(tel.wz);
+            for (int made = 0; blipNext < blipPending.size() && made < 150; ++made) {
+                const auto& target = blipTargets[blipPending[blipNext++]];
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 const uint32_t style = target.style != 0 ? target.style : defaultStyle;
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
@@ -1073,11 +1082,25 @@ void scriptMain() {
                             target.label);
                 }
                 if (!exists) {
-                    blipFailed = true;
-                    vh::log("Minimap blips: the game refused the blip, feature stopped for this session");
+                    blipPending.clear();
+                    blipNext = 0;
+                    const int took = static_cast<int>(blips.size());
+                    if (!g_overlay.config().gamePins || took < 300) {
+                        blipFailed = true;
+                        vh::log("Minimap blips: the game refused the blip after %d, feature stopped for this session", took);
+                    } else {
+                        // Room is left for the game's own blips; the farthest ones go at the next list
+                        g_bridge.blipCap.store(took - 200);
+                        vh::log("Game pins: the game refused a blip after %d, kept at most %d, nearest first", took, took - 200);
+                    }
                     break;
                 }
                 blips.push_back({handle, target.id, true});
+            }
+            if (!blipPending.empty() && blipNext == blipPending.size()) {
+                if (blipDoneLogs++ < 5) vh::log("Game pins: %zu blips on the map", blips.size());
+                blipPending.clear();
+                blipNext = 0;
             }
         }
 

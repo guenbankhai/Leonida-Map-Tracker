@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     fs::copy(assets / "data", base / "data", fs::copy_options::recursive);
     // The list of what is near is on: the window is wanted without a map. The markers on the map are off.
     std::ofstream(base / "LeonidaNativeMap.ini") << "[overlay]\nui_language=en\nsetup_done=1\nshow_nearby_hud=1\n"
-                                                    "overlay_enabled=0\nminimap_blips=5\nminimap_blip_range=5000\n";
+                                                    "overlay_enabled=0\ngame_pins=0\nminimap_blips=5\nminimap_blip_range=5000\n";
 
     vh::api().showNotification = [](const char* text) {
         std::lock_guard<std::mutex> lk(g_mtx);
