@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -628,7 +629,7 @@ void scriptMain() {
     const bool blipProbeOn = g_overlay.config().blipProbe && g_bridge.gameVersion == kSyncBuild &&
                              g_bridge.gameBase != nullptr && vh::nativeAvailable(ID_GET_BLIP_COORDS);
     if (g_overlay.config().blipProbe) vh::log("Blip probe: %s", blipProbeOn ? "on" : "not on this build");
-    lmap::Dataset probeData;
+    std::unique_ptr<lmap::Dataset> probeData;  // ~100 KB of grid: never on the script's stack
     std::unordered_set<uint32_t> probeKnownSprites;
     std::vector<lmap::ProbeBlip> probeBlips;
     lmap::BlipPoolHeader probeHeader;
@@ -1229,8 +1230,9 @@ void scriptMain() {
             if (probeDueMs == 0 && probeRuns == 0) probeDueMs = nowMs + 30000;
             if (probeDueMs != 0 && nowMs >= probeDueMs) {
                 probeDueMs = 0;
-                if (!probeData.loaded) {
-                    probeData.loadFromJson(dataDir / "data" / "mapgenie.json", lmap::MapSource::MapGenie, lmap::ProgressStore{});
+                if (!probeData) {
+                    probeData = std::make_unique<lmap::Dataset>();
+                    probeData->loadFromJson(dataDir / "data" / "mapgenie.json", lmap::MapSource::MapGenie, lmap::ProgressStore{});
                     std::ifstream spriteFile(dataDir.parent_path().parent_path() / "scripts" / "lib" / "game_ui_sprites.luau");
                     std::string text((std::istreambuf_iterator<char>(spriteFile)), std::istreambuf_iterator<char>());
                     for (size_t at = text.find("0x"); at != std::string::npos; at = text.find("0x", at + 2)) {
@@ -1291,10 +1293,10 @@ void scriptMain() {
                         ++atOrigin;
                         continue;
                     }
-                    const lmap::ProbeMatch match = lmap::nearestMarker(probeData, b.x, b.y, 60.0);
-                    const lmap::Marker* m = match.marker >= 0 ? &probeData.markers[static_cast<size_t>(match.marker)] : nullptr;
+                    const lmap::ProbeMatch match = lmap::nearestMarker(*probeData, b.x, b.y, 60.0);
+                    const lmap::Marker* m = match.marker >= 0 ? &probeData->markers[static_cast<size_t>(match.marker)] : nullptr;
                     const std::string nearText = m && m->catIndex >= 0
-                        ? probeData.categories[static_cast<size_t>(m->catIndex)].name + " " + std::to_string(static_cast<int>(std::lround(match.dist)))
+                        ? probeData->categories[static_cast<size_t>(m->catIndex)].name + " " + std::to_string(static_cast<int>(std::lround(match.dist)))
                         : "- -";
                     std::snprintf(line, sizeof(line), "%08X %08X %08X %08X %.1f %.1f %.1f %d ", b.handle, b.style, b.category,
                                   b.sprite, b.x, b.y, b.z,

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <functional>
 #include <limits>
 #include <set>
@@ -755,19 +756,19 @@ int main(int argc, char** argv) {
         header.count = lmap::kBlipPoolMaxCount + 1u;
         CHECK(!lmap::blipPoolLayoutOk(header));
 
-        lmap::Dataset ds;
+        auto ds = std::make_unique<lmap::Dataset>();  // its grids are too big for the stack
         for (double x : {0.0, 40.0, 100.0}) {
             lmap::Marker m;
             m.wx = x;
             m.wy = 0.0;
-            ds.markers.push_back(m);
+            ds->markers.push_back(m);
         }
-        ds.buildWorldGrid();
-        ds.loaded = true;
-        const lmap::ProbeMatch found = lmap::nearestMarker(ds, 30.0, 0.0, 60.0);
+        ds->buildWorldGrid();
+        ds->loaded = true;
+        const lmap::ProbeMatch found = lmap::nearestMarker(*ds, 30.0, 0.0, 60.0);
         CHECK(found.marker == 1 && std::fabs(found.dist - 10.0) < 1e-9);
-        CHECK(lmap::nearestMarker(ds, 300.0, 0.0, 60.0).marker == -1);
-        CHECK(lmap::nearestMarker(ds, 70.0, 0.0, 25.0).marker == -1);
+        CHECK(lmap::nearestMarker(*ds, 300.0, 0.0, 60.0).marker == -1);
+        CHECK(lmap::nearestMarker(*ds, 70.0, 0.0, 25.0).marker == -1);
         std::printf("[PASS] Blip probe: slot rule of the game's pool, nearest marker within the distance\n");
     }
 
