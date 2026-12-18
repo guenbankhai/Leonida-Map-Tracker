@@ -18,6 +18,7 @@
 #include <atomic>
 #include <thread>
 #include "../src/game_sync.h"
+#include "../src/game_pin_icons.h"
 #include "../src/ui_strings.h"
 #include "../src/json_mini.h"
 #include <sstream>
@@ -822,6 +823,88 @@ int main(int argc, char** argv) {
     CHECK(st.data.loadAll(assetsDir));
     CHECK(st.data.gamersky.markers.size() > 4000);
     CHECK(st.data.mapgenie.markers.size() > 4000);
+    {
+        // Game pins: one pin mode shown at a time (data/pin_modes.txt), every MapGenie category in one
+        auto& mg = st.data.mapgenie;
+        int cats[lmap::Config::kPinModes] = {}, markers[lmap::Config::kPinModes] = {};
+        for (const auto& c : mg.categories) {
+            CHECK(c.pinMode >= 0 && c.pinMode < lmap::Config::kPinModes);
+            ++cats[c.pinMode];
+            markers[c.pinMode] += c.totalCount;
+        }
+        CHECK(cats[0] == 63 && cats[1] == 37 && cats[2] == 50);
+        CHECK(markers[0] == 1810 && markers[1] == 1651 && markers[2] == 901);
+        for (const auto& c : st.data.gamersky.categories) CHECK(c.pinMode == -1);
+
+        std::vector<bool> before;
+        for (const auto& c : mg.categories) before.push_back(c.enabled);
+        mg.setAllCategories(true);
+        st.data.gamersky.setAllCategories(true);
+        std::vector<lmap::MapDataStore::NearbyMarker> inMode;
+        st.data.nearestUncollected(lmap::MapSource::Both, 0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
+        CHECK(inMode.size() == 1651);
+        for (const auto& n : inMode) CHECK(n.category && n.category->pinMode == 1);
+
+        // A group of two modes: its switch moves only the categories of the shown mode, and is kept
+        int robberies = -1;
+        for (int g = 0; g < static_cast<int>(mg.groups.size()); ++g) if (mg.groups[g].name == "Robberies") robberies = g;
+        CHECK(robberies >= 0);
+        int loot = 0, services = 0;
+        for (int ci : mg.groups[robberies].categoryIndices) (mg.categories[ci].pinMode == 1 ? loot : services) += 1;
+        CHECK(loot == 3 && services == 10);
+        mg.toggleGroup(robberies, 1);
+        const auto tmpModes = std::filesystem::temp_directory_path() / "leonidanativemap_modes_test.txt";
+        CHECK(st.data.saveFilters(tmpModes));
+        mg.setAllCategories(true);
+        CHECK(st.data.loadFilters(tmpModes));
+        std::filesystem::remove(tmpModes);
+        for (int ci : mg.groups[robberies].categoryIndices) CHECK(mg.categories[ci].enabled == (mg.categories[ci].pinMode != 1));
+        mg.toggleGroup(robberies, 1);
+        for (int ci : mg.groups[robberies].categoryIndices) CHECK(mg.categories[ci].enabled);
+        for (size_t i = 0; i < before.size(); ++i) mg.categories[i].enabled = before[i];
+
+        // The icons of each mode: one slot per atlas cell, at half size, every category served
+        lmap::RgbaImage atlas;
+        for (const auto& c : mg.categories) {
+            atlas.width = std::max(atlas.width, c.iconRect.x + c.iconRect.w);
+            atlas.height = std::max(atlas.height, c.iconRect.y + c.iconRect.h);
+        }
+        atlas.pixels.assign(static_cast<size_t>(atlas.width) * atlas.height * 4, 0);
+        for (size_t i = 0; i < atlas.pixels.size(); i += 4) {
+            atlas.pixels[i] = 200;
+            atlas.pixels[i + 3] = (i / 4) % 2 ? 255 : 0;
+        }
+        for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
+            const auto icons = lmap::cutPinIcons(mg, mode, atlas);
+            CHECK(!icons.empty() && icons.size() <= lmap::kPinIconSlots);
+            std::set<int> served;
+            for (size_t i = 0; i < icons.size(); ++i) {
+                CHECK(icons[i].slot == static_cast<int>(i) + 1);
+                CHECK(icons[i].rgba.size() == static_cast<size_t>(icons[i].width) * icons[i].height * 4);
+                for (int id : icons[i].catIds) CHECK(served.insert(id).second);
+            }
+            for (const auto& c : mg.categories) {
+                if (c.pinMode == mode && c.iconRect.valid()) CHECK(served.count(c.id) == 1);
+            }
+        }
+        // 2x2 texels: one opaque, three clear -> its colour at a quarter of the alpha
+        lmap::RgbaImage quad{2, 2, std::vector<uint8_t>(16, 0)};
+        quad.pixels[0] = 255; quad.pixels[1] = 10; quad.pixels[3] = 255;
+        const auto half = lmap::halveRgbaRect(quad, lmap::IconRect{0, 0, 2, 2});
+        CHECK(half.width == 1 && half.height == 1 && half.pixels[0] == 255 && half.pixels[1] == 10 && half.pixels[3] == 64);
+        CHECK(lmap::halveRgbaRect(quad, lmap::IconRect{1, 0, 2, 2}).pixels.empty());
+
+        // The pin_mode setting is kept by its name
+        const auto tmpIni = std::filesystem::temp_directory_path() / "leonidanativemap_pinmode_test.ini";
+        lmap::Config modeCfg;
+        CHECK(modeCfg.pinMode == 1);
+        modeCfg.pinMode = 2;
+        CHECK(modeCfg.save(tmpIni));
+        lmap::Config modeRead;
+        CHECK(modeRead.load(tmpIni) && modeRead.pinMode == 2);
+        std::filesystem::remove(tmpIni);
+    }
+    std::printf("[PASS] Game pins: three pin modes, groups switched within the shown one, icons cut per mode\n");
     {
         // Filters kept between sessions (filters.txt next to progress.json), by group and category name
         CHECK(st.data.filtersPath == assetsDir / "filters.txt");

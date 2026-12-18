@@ -26,6 +26,7 @@ struct Category {
     IconRect iconRect;
     IconRect ownRect;  // in the mod's own atlas (data/arcade_icons.txt), not valid: the source's icon
     bool enabled = false;
+    int pinMode = -1;  // game pins: the one mode it is shown in (data/pin_modes.txt), -1: none
     int totalCount = 0;
     int collectedCount = 0;
 };
@@ -100,7 +101,8 @@ struct Dataset {
     bool loadFromJson(const std::filesystem::path& path, MapSource src, const ProgressStore& progress);
     void applyPresetCoreCollectibles();
     void setAllCategories(bool enabled);
-    void toggleGroup(int groupIdx);
+    // Shows or hides the whole group, or only its categories of this pin mode (>= 0)
+    void toggleGroup(int groupIdx, int pinMode = -1);
     void recountCollected(const ProgressStore& progress);
     void queryRect(double minTx, double minTy, double maxTx, double maxTy, std::vector<int>& outIndices) const;
     void buildWorldGrid();
@@ -127,6 +129,8 @@ public:
     // The mod's own icons: "<mg|gs> <category id> <x> <y> <w> <h>" per line, places in
     // icons/arcade_atlas.png. Lines that make no sense are skipped. Returns the categories served.
     int loadOwnIcons(const std::filesystem::path& path);
+    // Game pins: "<MapGenie category id> <mode 0..2>" per line. Returns the categories given a mode.
+    int loadPinModes(const std::filesystem::path& path);
     // Category filters of both sources, one line "<source>\t<0|1>\t<group>\t<category>" (UTF-8,
     // English/original names). Loading applies only the categories found in the file: the others
     // keep their current state (the default preset). false when the file is missing or unreadable.
@@ -190,8 +194,10 @@ public:
         const Category* category = nullptr;
         const CategoryGroup* group = nullptr;
     };
+    // pinMode >= 0: only the categories of that pin mode (game pins)
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
-                            size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false) const;
+                            size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false,
+                            int pinMode = -1) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 

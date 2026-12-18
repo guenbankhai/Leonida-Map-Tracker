@@ -1,0 +1,16 @@
+# LeonidaNativeMap interface texts. Vietnamese: the game pins menu and the texts it shows; English for the rest.
+@name = Tiếng Việt
+@locale = vi-VN
+
+language.short = VI
+language.toast = Ngôn ngữ: Tiếng Việt
+ui.hide_collected_markers = Ẩn điểm đã nhặt
+ui.off = TẮT
+ui.on_2 = BẬT
+pins.apply_on_close = Đang mở map: thay đổi được áp dụng khi đóng map
+pins.hint = Mỗi lần một chế độ. Bấm vào nhóm để mở, bấm ô số để bật/tắt cả nhóm.
+pins.mode.challenges = Thử thách
+pins.mode.loot = Loot
+pins.mode.services = Dịch vụ
+pins.teleport_key = Phím dịch chuyển trên map
+pins.title = Pin trên map

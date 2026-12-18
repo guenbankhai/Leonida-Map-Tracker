@@ -4,6 +4,7 @@ project(LeonidaInteractiveMap LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+include_directories(native-overlay/third_party/vise)  # VISE's game UI C ABI (MIT, licenses/VISE-LICENSE.txt)
 
 if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

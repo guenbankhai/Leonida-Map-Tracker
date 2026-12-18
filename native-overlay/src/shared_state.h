@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "game_progress.h"
 #include "game_sync.h"
@@ -84,6 +85,46 @@ struct SharedBridge {
         bool mapOnly = false; // kept off the minimap (game pins)
     };
     std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
+
+    // Game pins: the overlay thread cuts the icons of the shown pin mode, the script thread makes them
+    // map sprites of the game (VISE) and answers the sprite of each category.
+    struct PinIcon {
+        int slot = 0;               // sprite name lmt_pin_<slot>, shared by the modes
+        std::vector<int> catIds;    // MapGenie categories drawn with it
+        int width = 0;
+        int height = 0;
+        std::vector<uint8_t> rgba;  // straight alpha
+    };
+    std::mutex pinIconMtx;
+    uint64_t pinIconAsked = 0;
+    std::vector<PinIcon> pinIconsAsked;
+    uint64_t pinIconMade = 0;
+    std::unordered_map<int, uint32_t> pinIconSprites;  // category id -> sprite hash, of pinIconMade
+
+    uint64_t askPinIcons(std::vector<PinIcon>&& icons) {
+        std::lock_guard<std::mutex> lk(pinIconMtx);
+        pinIconsAsked = std::move(icons);
+        return ++pinIconAsked;
+    }
+    // True (and out filled) when new icons were asked since seen
+    bool takePinIconsAsked(uint64_t& seen, std::vector<PinIcon>& out) {
+        std::lock_guard<std::mutex> lk(pinIconMtx);
+        if (seen == pinIconAsked) return false;
+        seen = pinIconAsked;
+        out = pinIconsAsked;
+        return true;
+    }
+    void setPinIconsMade(uint64_t asked, std::unordered_map<int, uint32_t>&& sprites) {
+        std::lock_guard<std::mutex> lk(pinIconMtx);
+        pinIconMade = asked;
+        pinIconSprites = std::move(sprites);
+    }
+    // The request the sprites answer, 0 before any
+    uint64_t pinIconsMade(std::unordered_map<int, uint32_t>& out) {
+        std::lock_guard<std::mutex> lk(pinIconMtx);
+        out = pinIconSprites;
+        return pinIconMade;
+    }
     std::mutex minimapMtx;
     std::vector<MinimapTarget> minimapTargets;
     uint64_t minimapVersion = 0;

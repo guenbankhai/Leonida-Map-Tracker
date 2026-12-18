@@ -237,15 +237,16 @@ void Dataset::setAllCategories(bool enabled) {
     for (auto& c : categories) c.enabled = enabled;
 }
 
-void Dataset::toggleGroup(int groupIdx) {
+void Dataset::toggleGroup(int groupIdx, int pinMode) {
     if (groupIdx < 0 || groupIdx >= static_cast<int>(groups.size())) return;
+    const auto inMode = [&](int ci) { return pinMode < 0 || categories[ci].pinMode == pinMode; };
     bool anyOn = false;
     for (int ci : groups[groupIdx].categoryIndices) {
-        if (categories[ci].enabled) { anyOn = true; break; }
+        if (inMode(ci) && categories[ci].enabled) { anyOn = true; break; }
     }
     bool next = !anyOn;
     for (int ci : groups[groupIdx].categoryIndices) {
-        categories[ci].enabled = next;
+        if (inMode(ci)) categories[ci].enabled = next;
     }
 }
 
@@ -356,6 +357,23 @@ int MapDataStore::loadOwnIcons(const std::filesystem::path& path) {
     return served;
 }
 
+int MapDataStore::loadPinModes(const std::filesystem::path& path) {
+    std::ifstream f(path);
+    int served = 0;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream words(line);
+        int id = 0, mode = -1;
+        if (!(words >> id >> mode) || mode < 0 || mode > 2) continue;
+        const auto it = mapgenie.catIdToIndex.find(id);
+        if (it == mapgenie.catIdToIndex.end()) continue;
+        mapgenie.categories[it->second].pinMode = mode;
+        ++served;
+    }
+    return served;
+}
+
 bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     progressPath = baseDir / "progress.json";
     const ProgressLoad read = progress.load(progressPath);
@@ -370,6 +388,7 @@ bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     bool ok1 = gamersky.loadFromJson(baseDir / "data" / "gamersky.json", MapSource::Gamersky, progress);
     bool ok2 = mapgenie.loadFromJson(baseDir / "data" / "mapgenie.json", MapSource::MapGenie, progress);
     vh::log("Own icons: %d categories", loadOwnIcons(baseDir / "data" / "arcade_icons.txt"));
+    vh::log("Pin modes: %d categories", loadPinModes(baseDir / "data" / "pin_modes.txt"));
     filtersPath = baseDir / "filters.txt";
     if (loadFilters(filtersPath)) vh::log("Filters restored from filters.txt");
     presetsPath = baseDir / "presets.txt";
@@ -691,7 +710,8 @@ std::string MapDataStore::nearestKeyAlong(const std::vector<std::string>& keys,
 }
 
 void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
-                                      size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected) const {
+                                      size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected,
+                                      int pinMode) const {
     out.clear();
     if (maxCount == 0) return;
     std::vector<int> candidates;
@@ -703,6 +723,7 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
             const Marker& m = ds->markers[idx];
             if (m.catIndex < 0 || m.catIndex >= static_cast<int>(ds->categories.size())) continue;
             if (!ds->categories[m.catIndex].enabled || (m.collectedCached && !withCollected)) continue;
+            if (pinMode >= 0 && ds->categories[m.catIndex].pinMode != pinMode) continue;
             const double dist = std::hypot(m.wx - wx, m.wy - wy);
             if (dist > maxDist) continue;
             const Category& cat = ds->categories[m.catIndex];

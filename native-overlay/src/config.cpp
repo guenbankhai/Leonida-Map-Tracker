@@ -99,6 +99,11 @@ constexpr KeySlot kKeySlots[kKeyActions] = {
 const KeySlot& slotOf(KeyAction a) { return kKeySlots[static_cast<int>(a)]; }
 }  // namespace
 
+const char* Config::pinModeName(int mode) {
+    static const char* const names[kPinModes] = {"services", "loot", "challenges"};
+    return names[mode >= 0 && mode < kPinModes ? mode : 1];
+}
+
 UINT Config::key(KeyAction a) const { return this->*slotOf(a).key; }
 const std::string& Config::keyNameOf(KeyAction a) const { return this->*slotOf(a).name; }
 
@@ -186,6 +191,10 @@ bool Config::load(const std::filesystem::path& iniPath) {
             overlayEnabled = parseBool(v, true);
         } else if (k == "game_pins") {
             gamePins = parseBool(v, true);
+        } else if (k == "pin_mode") {
+            for (int m = 0; m < kPinModes; ++m) {
+                if (toLower(trim(v)) == pinModeName(m)) pinMode = m;
+            }
         } else if (k == "show_detail_on_hover") {
             showDetailOnHover = parseBool(v, true);
         } else if (k == "hide_collected") {
@@ -282,6 +291,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "source=" << srcStr << "\n";
     f << "overlay_enabled=" << (overlayEnabled ? 1 : 0) << "\n";
     f << "game_pins=" << (gamePins ? 1 : 0) << "\n";
+    f << "pin_mode=" << pinModeName(pinMode) << "\n";
     f << "show_detail_on_hover=" << (showDetailOnHover ? 1 : 0) << "\n";
     f << "hide_collected=" << (hideCollected ? 1 : 0) << "\n";
     f << "show_nearby_hud=" << (showNearbyHud ? 1 : 0) << "\n";

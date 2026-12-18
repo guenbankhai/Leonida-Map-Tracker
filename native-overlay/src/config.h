@@ -39,6 +39,9 @@ struct Config {
     bool sourceInIni       = false;  // "source" read from the .ini: the language does not choose it
     bool overlayEnabled    = true;
     bool gamePins          = true;   // markers shown as the game's own blips instead of drawn icons
+    static constexpr int kPinModes = 3;
+    static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
+    int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
     bool showDetailOnHover = true;
     bool hideCollected     = false;
     bool showNearbyHud     = false;

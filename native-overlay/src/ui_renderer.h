@@ -30,6 +30,10 @@ private:
     float renderUserPresets(ID2D1DeviceContext* dc, OverlayAppState& st, float x0, float x1, float y);
     void renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                            const PlayerTelemetry& tel);
+    void renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                       const PlayerTelemetry& tel);
+    void renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                        const PlayerTelemetry& tel, float top, float bottom);
     void renderSetup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons);
     void renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                           const PlayerTelemetry& tel);

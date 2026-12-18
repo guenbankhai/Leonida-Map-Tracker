@@ -103,6 +103,8 @@ enum ButtonId : int {
     BTN_THEME_0 = 180,  // one for each icon style
     SET_ICON_STYLE = 63,
     SET_UI_SCALE = 64,  // size of the menu, card, tracker and messages
+    SET_TELEPORT_KEY = 65,  // game pins: the teleport key on (G) or off
+    BTN_PIN_MODE_0 = 190,   // game pins: one for each pin mode
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
     BTN_USER_PRESET_ADD = 70,
@@ -369,7 +371,35 @@ struct OverlayAppState {
 
     void rebuildMenuRows(const PlayerTelemetry& tel) {
         menuRows.clear();
-        if (activeTab == MenuTab::Filters) {
+        if (cfg.gamePins) {
+            // The groups of the shown pin mode, each with its categories of that mode when open
+            const Dataset& ds = data.mapgenie;
+            for (int gi = 0; gi < static_cast<int>(ds.groups.size()); ++gi) {
+                std::vector<int> cats;
+                for (int ci : ds.groups[gi].categoryIndices) {
+                    if (ds.categories[ci].pinMode == cfg.pinMode) cats.push_back(ci);
+                }
+                if (cats.empty()) continue;
+                MenuListRow gr;
+                gr.kind = MenuListRow::Kind::Group;
+                gr.source = MapSource::MapGenie;
+                gr.groupIdx = gi;
+                menuRows.push_back(gr);
+                if (!ds.groups[gi].expanded) continue;
+                for (int ci : cats) {
+                    MenuListRow cr = gr;
+                    cr.kind = MenuListRow::Kind::Category;
+                    cr.catIdx = ci;
+                    menuRows.push_back(cr);
+                }
+            }
+            for (int id : {SET_HIDE_COLLECTED, SET_TELEPORT_KEY}) {
+                MenuListRow r;
+                r.kind = MenuListRow::Kind::SettingItem;
+                r.settingId = id;
+                menuRows.push_back(r);
+            }
+        } else if (activeTab == MenuTab::Filters) {
             auto appendDs = [&](const Dataset& ds) {
                 if (!ds.loaded) return;
                 for (int gi = 0; gi < static_cast<int>(ds.groups.size()); ++gi) {
