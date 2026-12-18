@@ -180,6 +180,21 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
     return true;
 }
 
+const RegionLabel* Dataset::nearestRegion(double tx, double ty) const {
+    const RegionLabel* closest = nullptr;
+    double closestD2 = 0.0;
+    for (const auto& region : regions) {
+        const double dx = region.tx - tx;
+        const double dy = region.ty - ty;
+        const double d2 = dx * dx + dy * dy;
+        if (!closest || d2 < closestD2) {
+            closest = &region;
+            closestD2 = d2;
+        }
+    }
+    return closest;
+}
+
 void Dataset::applyPresetCoreCollectibles() {
     for (auto& c : categories) c.enabled = false;
     for (auto& g : groups) g.expanded = false;
@@ -731,7 +746,7 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
             const Category& cat = ds->categories[m.catIndex];
             const CategoryGroup* group = cat.groupIndex >= 0 && cat.groupIndex < static_cast<int>(ds->groups.size())
                 ? &ds->groups[cat.groupIndex] : nullptr;
-            out.push_back({m.progressKey, m.wx, m.wy, dist, &cat, group});
+            out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group});
         }
     }
     const auto nearer = [](const NearbyMarker& a, const NearbyMarker& b) {

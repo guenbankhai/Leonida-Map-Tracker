@@ -42,6 +42,7 @@ private:
         int viewW = 0, viewH = 0;
         MarkerRef hovered{};
         float detailScroll = 0.0f;
+        float popupX = 0.0f, popupY = 0.0f;
         bool fadedOut = false, telValid = false;
         double playerX = 0.0, playerY = 0.0;  // distance on the marker's card
         int collectedGamersky = 0, collectedMapGenie = 0;  // ticked by the game, or by hand; per source for the banner and tracker
@@ -58,7 +59,7 @@ private:
                    camCenterX == o.camCenterX && camCenterY == o.camCenterY && camZoom == o.camZoom &&
                    inInterior == o.inInterior && viewW == o.viewW &&
                    viewH == o.viewH && hovered == o.hovered && detailScroll == o.detailScroll && fadedOut == o.fadedOut &&
-                   telValid == o.telValid && playerX == o.playerX && playerY == o.playerY &&
+                   popupX == o.popupX && popupY == o.popupY && telValid == o.telValid && playerX == o.playerX && playerY == o.playerY &&
                    collectedGamersky == o.collectedGamersky && collectedMapGenie == o.collectedMapGenie &&
                    source == o.source && overlayEnabled == o.overlayEnabled && banner == o.banner && tracker == o.tracker &&
                    hideCollected == o.hideCollected && detailOnHover == o.detailOnHover && syncDelay == o.syncDelay &&
@@ -82,6 +83,10 @@ private:
         p.viewH = viewH;
         p.hovered = st.hoveredMarker;
         p.detailScroll = st.detailScroll;
+        if (st.cfg.gamePins && st.cfg.pinInfo == PinInfo::Full && st.hoveredMarker.valid()) {
+            p.popupX = st.mouseX;
+            p.popupY = st.mouseY;
+        }
         p.fadedOut = tel.screenFadedOut;
         p.telValid = tel.valid;
         p.playerX = tel.wx;

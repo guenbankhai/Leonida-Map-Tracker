@@ -19,8 +19,6 @@ const wchar_t* tr(const OverlayAppState& st, const char* key) {
     return st.texts.text(key);
 }
 
-constexpr float kRowH = 31.0f;
-
 const wchar_t* kQuickSearchTagsZh[5] = {
     L"收藏卡", L"火烈鸟", L"改款武器", L"藏身处", L"出众载具"
 };
@@ -160,6 +158,11 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         st.cfg.pinMode = btnId - BTN_PIN_MODE_0;
         st.listScroll = 0.0f;
         st.listCursor = 0;
+        st.saveConfig();
+        return;
+    }
+    if (btnId == SET_PIN_INFO) {
+        st.cfg.pinInfo = st.cfg.pinInfo == PinInfo::Full ? PinInfo::Simple : PinInfo::Full;
         st.saveConfig();
         return;
     }
@@ -628,7 +631,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             st.hoveredMarker = picked;
             st.detailScroll = 0.0f;
         }
-    } else if (!st.nativeMap.active) {
+    } else if (!st.nativeMap.active || (st.cfg.gamePins && !ourProcFg)) {
         st.hoveredMarker = {};
         m_padSelector = false;
         m_haveSelectorRef = false;
@@ -748,11 +751,11 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 
     if (ptInRect(st.listRect, x, y)) {
         float relY = (y - st.listRect.top) + st.listScroll;
-        int rowIdx = static_cast<int>(relY / kRowH);
+        int rowIdx = static_cast<int>(relY / st.listRowHeight);
         if (rowIdx >= 0 && rowIdx < static_cast<int>(st.menuRows.size())) {
             st.listCursor = rowIdx;
             const auto& row = st.menuRows[rowIdx];
-            bool clickedGroupBadge = (row.kind == MenuListRow::Kind::Group && x >= st.listRect.right - 66.0f);
+            bool clickedGroupBadge = (row.kind == MenuListRow::Kind::Group && x >= st.groupToggleLeft);
             activateMenuRow(st, bridge, tel, rowIdx, clickedGroupBadge, +1);
         }
         return;
@@ -796,7 +799,8 @@ void InputController::onMouseWheel(OverlayAppState& st, float x, float y, int de
         return;
     }
     if (ptInRect(st.menuRect, x, y)) {
-        st.listScroll = std::clamp(st.listScroll - notches * 68.0f, 0.0f, std::max(0.0f, st.listMaxScroll));
+        const float wheelStep = st.cfg.gamePins ? st.listRowHeight * 2.0f : 68.0f;
+        st.listScroll = std::clamp(st.listScroll - notches * wheelStep, 0.0f, std::max(0.0f, st.listMaxScroll));
     }
 }
 

@@ -331,6 +331,7 @@ struct LiveBlip {
     int handle = 0;
     uint64_t targetId = 0;
     bool keep = false;
+    int64_t mapGenieId = 0;
 };
 
 void removeBlip(int handle) {
@@ -1106,6 +1107,7 @@ void scriptMain() {
         if (pedValidTicks > 120) g_pinIcons.tick(ticks);
         const uint32_t defaultStyle = joaat(g_overlay.config().minimapBlipStyle);
 
+        bool mapPinsChanged = false;
         // 6a. Research catalog
         if (hasBlips && !catalogNames.empty() && !catalogShown && pedValidTicks > 240 && tel.valid && !tel.screenFadedOut) {
             catalogShown = true;
@@ -1115,6 +1117,7 @@ void scriptMain() {
                 if (blipExists(b.handle)) removeBlip(b.handle);
             }
             blips.clear();
+            mapPinsChanged = true;
             blipPending.clear();
             blipNext = 0;
             const float z = static_cast<float>(tel.wz);
@@ -1163,6 +1166,7 @@ void scriptMain() {
         // 6b. Usual blips on the nearest uncollected markers
         if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut) {
           if (g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
+            mapPinsChanged = true;
             std::unordered_set<uint64_t> wantedIds;
             wantedIds.reserve(blipTargets.size());
             for (const auto& t : blipTargets) wantedIds.insert(t.id);
@@ -1234,13 +1238,22 @@ void scriptMain() {
                                                         static_cast<uint64_t>(joaat("blip_modifier_pause_map_only")));
                     if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d", mapOnly);
                 }
-                blips.push_back({handle, target.id, true});
+                blips.push_back({handle, target.id, true, target.mapGenieId});
+                if (target.mapGenieId != 0) mapPinsChanged = true;
             }
             if (!blipPending.empty() && blipNext == blipPending.size()) {
                 if (blipDoneLogs++ < 5) vh::log("Game pins: %zu blips on the map", blips.size());
                 blipPending.clear();
                 blipNext = 0;
             }
+        }
+
+        if (mapPinsChanged) {
+            std::unordered_set<int64_t> ids;
+            for (const auto& b : blips) {
+                if (b.mapGenieId != 0) ids.insert(b.mapGenieId);
+            }
+            g_bridge.setLiveMapGenieIds(std::move(ids));
         }
 
         // 7. Read the pool once per scan, then ask for coordinates in batches on the script thread.

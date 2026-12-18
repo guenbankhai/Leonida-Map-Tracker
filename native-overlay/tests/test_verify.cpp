@@ -20,6 +20,7 @@
 #include <thread>
 #include "../src/game_sync.h"
 #include "../src/game_pin_icons.h"
+#include "../src/game_pin_look.h"
 #include "../src/ui_strings.h"
 #include "../src/json_mini.h"
 #include <sstream>
@@ -974,10 +975,26 @@ int main(int argc, char** argv) {
         modeCfg.pinMode = 2;
         CHECK(modeCfg.save(tmpIni));
         lmap::Config modeRead;
-        CHECK(modeRead.load(tmpIni) && modeRead.pinMode == 2);
+        CHECK(modeRead.load(tmpIni) && modeRead.pinMode == 2 && modeRead.pinInfo == lmap::PinInfo::Simple);
+        modeCfg.pinInfo = lmap::PinInfo::Full;
+        CHECK(modeCfg.save(tmpIni) && modeRead.load(tmpIni));
+        CHECK(modeRead.pinInfo == lmap::PinInfo::Full);
+        modeCfg.pinInfo = lmap::PinInfo::Simple;
+        CHECK(modeCfg.save(tmpIni) && modeRead.load(tmpIni));
+        CHECK(modeRead.pinInfo == lmap::PinInfo::Simple);
         std::filesystem::remove(tmpIni);
+        std::filesystem::remove(tmpIni.wstring() + L".bak");
+
+        CHECK(mg.regions.size() == 112);
+        const auto& region = mg.regions.back();
+        CHECK(mg.nearestRegion(region.tx, region.ty) == &region);
+
+        const auto popup = lmap::pin_look::popupRect(800, 600, 795, 595, 300, 250, 20);
+        CHECK(popup.left == 475 && popup.top == 325 && popup.right == 775 && popup.bottom == 575);
+        const auto oversized = lmap::pin_look::popupRect(800, 600, 795, 595, 900, 700, 20);
+        CHECK(oversized.left == 0 && oversized.top == 0 && oversized.right == 800 && oversized.bottom == 600);
     }
-    std::printf("[PASS] Game pins: three pin modes, groups switched within the shown one, icons cut per mode\n");
+    std::printf("[PASS] Game pins: three pin modes, groups switched within the shown one, icons cut per mode, popup bounds and region, pin info saved\n");
     {
         // Filters kept between sessions (filters.txt next to progress.json), by group and category name
         CHECK(st.data.filtersPath == assetsDir / "filters.txt");

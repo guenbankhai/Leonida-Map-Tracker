@@ -638,6 +638,7 @@ void OverlayWindow::threadMain() {
     int drawLogs = 0;
     UpdateCheck updates;
     bool updatesAsked = false, updateTold = false;
+    uint64_t liveMapGenieVersion = 0;
     double mapOpenSec = 0.0;  // how long the map has been open
     bool setupOffered = false;
     CollectNotice collectNotice;
@@ -986,6 +987,7 @@ void OverlayWindow::threadMain() {
                         t.rule = static_cast<int>(rule - iconRules.rules().data());
                     }
                     t.mapOnly = allPins;
+                    if (allPins) t.mapGenieId = n.markerId;
                     if (gamePins && n.category && n.category->source == MapSource::MapGenie) {
                         const auto label = pinLabels.find(n.category->id);
                         t.label = label != pinLabels.end() ? label->second : 0u;
@@ -1009,6 +1011,10 @@ void OverlayWindow::threadMain() {
         }
         if (m_bridge) {
             m_bridge->typingText.store(m_state.menuOpen && m_state.typingText(), std::memory_order_release);
+            if (gamePins && m_state.nativeMap.active &&
+                m_bridge->takeLiveMapGenieIds(liveMapGenieVersion, m_state.liveGamePinIds)) {
+                m_redraw.reset();
+            }
             m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, uiDpi(), dt);
         }
 
