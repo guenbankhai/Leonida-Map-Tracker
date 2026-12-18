@@ -45,20 +45,18 @@ std::filesystem::path resolvePluginDataDir(HMODULE mod) {
 void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                    BOOL /*isWithAlt*/, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || wasDownBefore || g_bridge.shutdownRequested.load(std::memory_order_relaxed)) return;
-    if (g_bridge.typingText.load(std::memory_order_acquire)) return;
-    const auto& cfg = g_overlay.config();
-    if (cfg.menuKey != 0 && key == cfg.menuKey) {
+    if (g_bridge.bindingKey.load(std::memory_order_acquire)) return;
+    const auto matches = [key](lmap::KeyAction action) { return key != 0 && key == g_bridge.hotkey(action); };
+    if (matches(lmap::KeyAction::Menu)) {
         g_bridge.toggleMenuRequested.store(true, std::memory_order_release);
-    } else if (cfg.overlayToggleKey != 0 && key == cfg.overlayToggleKey) {
+    } else if (matches(lmap::KeyAction::Overlay)) {
         g_bridge.toggleOverlayRequested.store(true, std::memory_order_release);
     } else if (g_bridge.nativeMapOpen.load(std::memory_order_relaxed) &&
                !g_bridge.menuOpen.load(std::memory_order_relaxed)) {
-        if (cfg.quickCollectKey != 0 && key == cfg.quickCollectKey) {
+        if (matches(lmap::KeyAction::Collect)) {
             g_bridge.quickCollectRequested.store(true, std::memory_order_release);
-        } else if (cfg.quickTeleportKey != 0 && key == cfg.quickTeleportKey) {
+        } else if (matches(lmap::KeyAction::Teleport)) {
             g_bridge.quickTeleportRequested.store(key, std::memory_order_release);
-        } else if (cfg.quickSourceKey != 0 && key == cfg.quickSourceKey) {
-            g_bridge.quickSourceRequested.store(true, std::memory_order_release);
         } else if (key == VK_OEM_4) {
             g_bridge.syncDelayNudge.fetch_sub(1, std::memory_order_relaxed);
         } else if (key == VK_OEM_6) {
@@ -218,9 +216,6 @@ void tickTeleport(ActiveTeleport& tp) {
             tp.watchNextMs = nowMs + kWaterCheckIntervalMs;
             tp.watchUntilMs = nowMs + kWaterCheckTimeoutMs;
         }
-        if (!g_overlay.config().gamePins) {
-            vh::notify(lmap::formatTeleportDone(tp.req.doneFormat, tp.req.label, tp.hold.x, tp.hold.y, finalZ).c_str());
-        }
         return;
     }
 
@@ -374,7 +369,7 @@ uint32_t joaat(const std::string& text) {
     return h;
 }
 
-// Minimap blips: a game blip follows each wanted marker, with its current collected look.
+// Game pins: a game blip follows each wanted marker, with its current collected look.
 struct LiveBlip {
     int handle = 0;
     uint64_t targetId = 0;
@@ -495,7 +490,6 @@ void logFowProbe(std::ostream& out, const lmap::PlayerTelemetry& tel) {
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
 ActiveTeleport g_teleport;
 std::vector<LiveBlip> g_blips;
-std::vector<int> g_catalogBlips;
 
 // On the script thread, waits for nothing: before ViceHook unloads the plugin, or when another copy takes over.
 void leaveGame() {
@@ -505,9 +499,7 @@ void leaveGame() {
         releaseTeleport(g_teleport);
     }
     for (const auto& b : g_blips) if (blipExists(b.handle)) removeBlip(b.handle);
-    for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
     g_blips.clear();
-    g_catalogBlips.clear();
     g_pinIcons.releaseDimStyles();
 }
 
@@ -532,7 +524,7 @@ void scriptMain() {
 
     auto dataDir = resolvePluginDataDir(g_module);
     vh::log("Initializing LeonidaNativeMap v%s (base=0x%llX build=%u data=%s)",
-            lmap::kVersion,
+            "1.26",
             reinterpret_cast<unsigned long long>(g_bridge.gameBase),
             g_bridge.gameVersion,
             lmap::MapDataStore::wideToUtf8(dataDir.wstring()).c_str());
@@ -642,13 +634,9 @@ void scriptMain() {
                 statItems.size());
     }
     // The 100% checklist, all its lines every five seconds: shown in the menu, nothing is ticked from it
+    // A drop in overall completion also signals a save load to the collection sync.
     const bool progressOk = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_STAT_ID_GET_FLOAT);
-    if (!progressOk) vh::log("100%% checklist: not available with this version of the game");
-    size_t progressCursor = 0;
     uint64_t progressResumeTick = 0;
-    lmap::GameProgress progressRead;
-    float progressLogged = -1.0f;
-    size_t statCursor = 0;
     bool statBaselineDone = false;
     uint64_t statResumeTick = 0;
     size_t statLastLogged = static_cast<size_t>(-1);
@@ -714,7 +702,7 @@ void scriptMain() {
                             vh::nativeAvailable(ID_COLLECTABLE_GET_SUBCATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND) &&
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
     std::vector<LiveBlip>& blips = g_blips;
-    std::vector<lmap::SharedBridge::MinimapTarget> blipTargets;
+    std::vector<lmap::SharedBridge::GamePinTarget> blipTargets;
     std::vector<size_t> blipPending;  // indexes into blipTargets still to be made, a batch per tick
     size_t blipNext = 0;
     int blipDoneLogs = 0;
@@ -732,25 +720,9 @@ void scriptMain() {
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
     std::unordered_map<int, int> blipLogged;  // icon rule -> blips written to the log
-    // Research catalog (minimap_blip_catalog=1): the names of data/minimap_catalog.txt shown once
-    // around the player, 12 per ring clockwise from north, for three minutes.
-    std::vector<std::string> catalogNames;
-    if (g_overlay.config().minimapBlipCatalog) {
-        std::ifstream catalogFile(dataDir / "data" / "minimap_catalog.txt");
-        std::string line;
-        while (catalogFile.is_open() && std::getline(catalogFile, line)) {
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-            if (!line.empty() && line[0] != '#') catalogNames.push_back(line);
-        }
-        vh::log("Minimap catalog: %zu names to show", catalogNames.size());
-    }
-    std::vector<int>& catalogHandles = g_catalogBlips;
-    bool catalogShown = false;
-    bool catalogActive = false;
-    ULONGLONG catalogEndMs = 0;
     const bool hasBlipSprite = vh::nativeAvailable(ID_SET_BLIP_SPRITE);
     const bool hasBlipLabel = vh::nativeAvailable(ID_SET_BLIP_LABEL_KEY);
-    const auto setBlipDetails = [&](int handle, const lmap::SharedBridge::MinimapTarget& target) {
+    const auto setBlipDetails = [&](int handle, const lmap::SharedBridge::GamePinTarget& target) {
         const uint64_t blip = static_cast<uint32_t>(handle);
         if (target.sprite != 0 && hasBlipSprite) {
             vh::invoke<void>(ID_SET_BLIP_SPRITE, blip, static_cast<uint64_t>(target.sprite), 1ull);
@@ -758,12 +730,12 @@ void scriptMain() {
         if (target.label != 0 && hasBlipLabel) {
             vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, blip, static_cast<uint64_t>(target.label));
         }
-        if (target.mapOnly && hasModifier) {
+        if (hasModifier) {
             const int mapOnly = vh::invoke<int>(kBlipAddModifier, blip, static_cast<uint64_t>(mapOnlyModifier));
             if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d", mapOnly);
         }
     };
-    const auto setCollectedLook = [&](int handle, uint32_t style, const lmap::SharedBridge::MinimapTarget& target) {
+    const auto setCollectedLook = [&](int handle, uint32_t style, const lmap::SharedBridge::GamePinTarget& target) {
         if (!vh::invoke<bool>(kBlipSetStyle, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                              static_cast<uint64_t>(style))) {
             if (target.dimmed) {
@@ -782,7 +754,7 @@ void scriptMain() {
     };
     const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
                           vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
-    vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
+    vh::log("Game pins: game natives %s", hasBlips ? "available" : "not available on this build");
     size_t scanCursor = 0;
     bool scanBaselineDone = false;  // first full pass: what was already found before this session
     uint64_t scanResumeTick = 0;
@@ -1156,30 +1128,18 @@ void scriptMain() {
             }
         }
 
-        // 4d. The 100% checklist
         if (progressOk && pedValidTicks > 120 && ticks >= progressResumeTick) {
-            const auto& lines = lmap::progressLines();
-            for (int n = 0; n < 6 && progressCursor <= lines.size(); ++n, ++progressCursor) {
-                const bool whole = progressCursor == lines.size();
-                alignas(16) uint64_t statId[4];
-                alignas(16) uint64_t value[2] = {0, 0};
-                lmap::makeStatId(lmap::kStatTotalProgress, whole ? 0u : lines[progressCursor].qualifier, joaat("story000"), statId);
-                const bool answered = vh::invoke<int>(ID_STAT_ID_GET_FLOAT, reinterpret_cast<uint64_t>(statId),
-                                                      reinterpret_cast<uint64_t>(value)) != 0;
-                const float share = lmap::checkedShare(answered, std::bit_cast<float>(static_cast<uint32_t>(value[0] & 0xFFFFFFFFull)));
-                (whole ? progressRead.total : progressRead.share[progressCursor]) = share;
-            }
-            if (progressCursor > lines.size()) {
-                progressCursor = 0;
-                progressResumeTick = ticks + 300;
-                g_bridge.setGameProgress(progressRead);
-                if (saveWatch.completion(progressRead.total) == lmap::SaveWatch::Sign::Progress) restartSync(false);
-                if (progressRead.total != progressLogged) {
-                    progressLogged = progressRead.total;
-                    size_t known = 0;
-                    for (float s : progressRead.share) known += s >= 0.0f ? 1 : 0;
-                    vh::log("100%% checklist: %.2f%% done, %zu of %zu lines answered", progressRead.total, known, lines.size());
-                }
+            progressResumeTick = ticks + 300;
+            constexpr uint32_t totalProgressStat = 0xD3526971u;
+            alignas(16) uint64_t statId[4];
+            alignas(16) uint64_t value[2] = {0, 0};
+            lmap::makeStatId(totalProgressStat, 0, joaat("story000"), statId);
+            const bool answered = vh::invoke<int>(ID_STAT_ID_GET_FLOAT, reinterpret_cast<uint64_t>(statId),
+                                                  reinterpret_cast<uint64_t>(value)) != 0;
+            float completion = std::bit_cast<float>(static_cast<uint32_t>(value[0]));
+            if (answered && std::isfinite(completion) && completion >= 0.0f && completion <= 100.5f &&
+                saveWatch.completion(std::min(completion, 100.0f)) == lmap::SaveWatch::Sign::Progress) {
+                restartSync(false);
             }
         }
 
@@ -1279,69 +1239,14 @@ void scriptMain() {
             }
         }
 
-        // 6. Minimap blips
+        // 6. Game pins
         if (pedValidTicks > 120) g_pinIcons.tick(ticks);
-        const uint32_t defaultStyle = joaat(g_overlay.config().minimapBlipStyle);
+        const uint32_t defaultStyle = joaat(g_overlay.config().pinFallbackStyle);
 
         bool mapPinsChanged = false;
-        // 6a. Research catalog
-        if (hasBlips && !catalogNames.empty() && !catalogShown && pedValidTicks > 240 && tel.valid && !tel.screenFadedOut) {
-            catalogShown = true;
-            catalogActive = true;
-            catalogEndMs = GetTickCount64() + 300000;
-            for (auto& b : blips) {
-                if (blipExists(b.handle)) removeBlip(b.handle);
-            }
-            blips.clear();
-            mapPinsChanged = true;
-            blipPending.clear();
-            blipNext = 0;
-            const float z = static_cast<float>(tel.wz);
-            for (size_t i = 0; i < catalogNames.size() && i < 48; ++i) {
-                const int ring = static_cast<int>(i / 12);
-                const int clock = static_cast<int>(i % 12);
-                const double radius = 40.0 * (ring + 1);
-                const double angle = clock * 3.14159265358979 / 6.0;  // clockwise from north (+y)
-                const vh::Vector3 pos{static_cast<float>(tel.wx + radius * std::sin(angle)),
-                                      static_cast<float>(tel.wy + radius * std::cos(angle)), z, 0.0f};
-                // A line: <name> [sprite flag 0|1, default 1] [label key 0x...]
-                std::istringstream fields(catalogNames[i]);
-                std::string name, flagText, labelText;
-                fields >> name >> flagText >> labelText;
-                const uint64_t spriteFlag = flagText == "0" ? 0u : 1u;
-                const uint32_t label = labelText.rfind("0x", 0) == 0
-                    ? static_cast<uint32_t>(std::strtoul(labelText.c_str(), nullptr, 16)) : 0u;
-                const bool isStyle = name.rfind("blip_style_", 0) == 0;
-                const int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS,
-                                                   static_cast<uint64_t>(isStyle ? joaat(name) : defaultStyle), pos);
-                const bool exists = blipExists(handle);
-                if (exists && !isStyle && hasBlipSprite) {
-                    vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                     static_cast<uint64_t>(joaat(name)), spriteFlag);
-                }
-                if (exists && label != 0 && hasBlipLabel) {
-                    vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                     static_cast<uint64_t>(label));
-                }
-                if (exists) catalogHandles.push_back(handle);
-                vh::log("Minimap catalog: ring %d (%.0f m), %d o'clock: %s flag=%llu label=%08X -> handle=%d exists=%d",
-                        ring + 1, radius, clock == 0 ? 12 : clock, name.c_str(),
-                        static_cast<unsigned long long>(spriteFlag), label, handle, exists ? 1 : 0);
-            }
-        }
-        if (catalogActive && GetTickCount64() >= catalogEndMs) {
-            for (int handle : catalogHandles) {
-                if (blipExists(handle)) removeBlip(handle);
-            }
-            catalogHandles.clear();
-            catalogActive = false;
-            blipSeenVersion = ~0ull;  // redraw the usual blips at once
-            vh::log("Minimap catalog: removed");
-        }
-
         // 6b. Keep the current marker blips, changing collected looks on the same handles.
-        if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut) {
-          const bool targetsChanged = g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets, &dimCollected);
+        if (hasBlips && !blipFailed && pedValidTicks > 120 && !tel.screenFadedOut) {
+          const bool targetsChanged = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected);
           if (targetsChanged) {
             mapPinsChanged = true;
             if (dimCollected) {
@@ -1365,7 +1270,7 @@ void scriptMain() {
                 }
                 blipTargets.resize(count);
             }
-            std::unordered_map<uint64_t, const lmap::SharedBridge::MinimapTarget*> wanted;
+            std::unordered_map<uint64_t, const lmap::SharedBridge::GamePinTarget*> wanted;
             wanted.reserve(blipTargets.size());
             for (const auto& t : blipTargets) wanted.emplace(t.id, &t);
             std::unordered_set<uint64_t> keptIds;
@@ -1418,7 +1323,7 @@ void scriptMain() {
                 }
                 const bool setSprite = exists && target.sprite != 0 && hasBlipSprite;
                 if (blipLogged[target.rule]++ < 2) {
-                    vh::log("Minimap blips: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X",
+                    vh::log("Game pins: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X",
                             target.rule, pos.x, pos.y, pos.z, handle, exists ? 1 : 0, style, setSprite ? target.sprite : 0u,
                             target.label);
                 }
@@ -1426,9 +1331,9 @@ void scriptMain() {
                     blipPending.clear();
                     blipNext = 0;
                     const int took = static_cast<int>(blips.size());
-                    if (!g_overlay.config().gamePins || took < 300) {
+                    if (took < 300) {
                         blipFailed = true;
-                        vh::log("Minimap blips: the game refused the blip after %d, feature stopped for this session", took);
+                        vh::log("Game pins: the game refused the blip after %d, feature stopped for this session", took);
                     } else {
                         // Room is left for the game's own blips; the farthest ones go at the next list
                         g_bridge.blipCap.store(took - 200);
@@ -1486,7 +1391,7 @@ void scriptMain() {
                 ++probeRuns;
                 if (blipProbeOn && !probeData) {
                     probeData = std::make_unique<lmap::Dataset>();
-                    probeData->loadFromJson(dataDir / "data" / "mapgenie.json", lmap::MapSource::MapGenie, lmap::ProgressStore{});
+                    probeData->loadFromJson(dataDir / "data" / "mapgenie.json", lmap::ProgressStore{});
                     std::ifstream spriteFile(dataDir.parent_path().parent_path() / "scripts" / "lib" / "game_ui_sprites.luau");
                     std::string text((std::istreambuf_iterator<char>(spriteFile)), std::istreambuf_iterator<char>());
                     for (size_t at = text.find("0x"); at != std::string::npos; at = text.find("0x", at + 2)) {
@@ -1506,7 +1411,6 @@ void scriptMain() {
                     probeBlips.resize(read);
                     std::unordered_set<uint32_t> own;
                     for (const auto& b : blips) own.insert(static_cast<uint32_t>(b.handle));
-                    for (int handle : catalogHandles) own.insert(static_cast<uint32_t>(handle));
                     const size_t before = probeBlips.size();
                     probeBlips.erase(std::remove_if(probeBlips.begin(), probeBlips.end(),
                                                     [&own](const lmap::ProbeBlip& b) { return own.count(b.handle) != 0; }),

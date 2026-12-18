@@ -200,15 +200,6 @@ std::wstring languageShortLabel(const Translations& texts) {
     return code;
 }
 
-std::string formatTeleportDone(const std::string& format, const std::string& label, double x, double y, double z) {
-    const int n = std::snprintf(nullptr, 0, format.c_str(), label.c_str(), x, y, z);
-    if (n <= 0) return label;
-    std::string out(static_cast<size_t>(n) + 1, '\0');
-    std::snprintf(out.data(), out.size(), format.c_str(), label.c_str(), x, y, z);
-    out.resize(static_cast<size_t>(n));
-    return out;
-}
-
 std::string chooseLanguageFor(const std::filesystem::path& langDir, const std::wstring& windowsLanguage) {
     const std::string full = asciiCode(windowsLanguage);
     if (full.empty()) return "en";

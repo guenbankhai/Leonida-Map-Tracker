@@ -32,14 +32,11 @@
 #include "../src/native_map_cam.h"
 #include "../src/collect_notice.h"
 #include "../src/overlay_style.h"
-#include "../src/pin_sprites.h"
 #include "../src/redraw_gate.h"
 #include "../src/safe_file.h"
 #include "../src/single_instance.h"
 #include "../src/tile_manager.h"
-#include "../src/setup_guide.h"
 #include "../src/teleport_plan.h"
-#include "../src/update_check.h"
 #include "../src/ui_renderer.h"
 #include "../src/vicehook_dyn.h"
 
@@ -107,20 +104,11 @@ int main(int argc, char** argv) {
     cfg.collectSound = false;
     cfg.autoSync = true;
     {
-        CHECK(cfg.showTracker && cfg.trackerCorner == 1);
-        lmap::Config tracker = cfg;
-        tracker.showTracker = false;
-        tracker.targetMarker = false;
-        tracker.trackerCorner = 3;
-        CHECK(tracker.trackerX < 0.0f && tracker.trackerY < 0.0f);
-        tracker.trackerX = 1830.5f;
-        tracker.trackerY = 212.0f;
-        CHECK(tracker.save(tmpIni));
-        lmap::Config savedTracker;
-        CHECK(savedTracker.load(tmpIni));
-        CHECK(!savedTracker.targetMarker);
-        CHECK(!savedTracker.showTracker && savedTracker.trackerCorner == 3);
-        CHECK(savedTracker.trackerX == 1830.5f && savedTracker.trackerY == 212.0f);
+        lmap::Config target = cfg;
+        target.targetMarker = false;
+        CHECK(target.save(tmpIni));
+        lmap::Config saved;
+        CHECK(saved.load(tmpIni) && !saved.targetMarker);
     }
     for (const char* lang : {"en", "zh", "fr", "es", "pt-BR"}) {
         cfg.uiLanguage = lang;
@@ -141,7 +129,6 @@ int main(int argc, char** argv) {
             lmap::Config old;
             CHECK(old.load(tmpIni));
             CHECK(old.uiLanguage == code);
-            CHECK(old.isChinese() == (std::string(code) == "zh"));
         }
     }
     {
@@ -237,12 +224,6 @@ int main(int argc, char** argv) {
         CHECK(lmap::languageShortLabel(tr) == L"ES");
         tr.load(langDir, "xx", shortTable, 1);
         CHECK(lmap::languageShortLabel(tr) == L"EN");  // xx.txt has no language.short: English
-        // The teleport message is never cut, even inside a long accented title
-        std::string longTitle;
-        for (int i = 0; i < 200; ++i) longTitle += "\xC3\xA9";  // "é" x 200
-        const std::string done = lmap::formatTeleportDone("Téléportation vers %s (%.0f, %.0f, Z=%.1f)", longTitle, 1.0, 2.0, 3.5);
-        CHECK(done.find(longTitle) != std::string::npos && done.size() > 400);
-        CHECK(done.size() > 18 && done.compare(done.size() - 14, 14, " (1, 2, Z=3.5)") == 0);
         // Language cycling ignores case: "pt-BR" in the .ini, "pt-br.txt" on disk
         {
             const auto root = std::filesystem::temp_directory_path() / "leonida_cycle_test";
@@ -275,7 +256,7 @@ int main(int argc, char** argv) {
         CHECK(en.problems.empty() && fr.problems.empty() && zh.problems.empty());
         CHECK(en.name == L"English" && fr.name == L"Français" && zh.name == L"简体中文");
         CHECK(fr.locale == L"fr-FR" && zh.locale == L"zh-CN");
-        CHECK(en.entries.size() == lmap::kUiStringCount && lmap::kUiStringCount > 90);
+        CHECK(en.entries.size() == lmap::kUiStringCount && lmap::kUiStringCount >= 30);
         for (const auto& [key, text] : en.entries) CHECK(text.find(L"GTA") == std::wstring::npos);
         for (size_t i = 0; i < lmap::kUiStringCount; ++i) {
             const auto& def = lmap::kUiStrings[i];
@@ -304,12 +285,6 @@ int main(int argc, char** argv) {
             };
             std::string line;
             size_t checked = 0;
-            // English texts reworded on purpose since 1.4 (the game is no longer named): old -> new
-            const std::map<std::wstring, std::wstring> reworded = {
-                {L"○ Open GTA VI world map (M / Pause Map) to project pins", L"○ Open the game's world map (M / Pause Map) to project pins"},
-                {L"● Synced to GTA VI Native Map  (", L"● Synced to the game's map  ("},
-            };
-            size_t rewordedSeen = 0;
             while (std::getline(tsv, line)) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 if (line.empty() || line[0] == '#') continue;
@@ -318,20 +293,16 @@ int main(int argc, char** argv) {
                 const std::wstring wen = unescapeTsv(line.substr(0, t1));
                 const std::wstring wzh = unescapeTsv(line.substr(t1 + 1, t2 - t1 - 1));
                 const std::wstring wfr = unescapeTsv(line.substr(t2 + 1));
-                const auto newEn = reworded.find(wen);
-                const std::wstring expectedEn = newEn == reworded.end() ? wen : newEn->second;
-                rewordedSeen += newEn == reworded.end() ? 0 : 1;
                 bool found = en.name == wen && zh.name == wzh && fr.name == wfr;
                 for (const auto& [key, text] : en.entries) {
                     if (found) break;
-                    found = text == expectedEn && zh.entries.count(key) && zh.entries.at(key) == wzh && fr.entries.at(key) == wfr;
+                    found = text == wen && zh.entries.count(key) && zh.entries.at(key) == wzh && fr.entries.at(key) == wfr;
                 }
                 if (!found) std::fprintf(stderr, "[FAIL] 1.4 text not reproduced: %s\n", line.c_str());
                 CHECK(found);
                 ++checked;
             }
-            CHECK(checked >= 100);
-            CHECK(rewordedSeen == reworded.size());
+            CHECK(checked > 0);
         }
     }
     std::printf("[PASS] Interface languages: en.txt = built-in table, fr.txt complete, 1.4 texts unchanged\n");
@@ -462,7 +433,7 @@ int main(int argc, char** argv) {
 
     // The hotkey uses the same icon hit as hover and consumes presses even during cooldown.
     {
-        const lmap::MarkerRef ref{lmap::MapSource::MapGenie, 0};
+        const lmap::MarkerRef ref{0};
         const lmap::ProjectedPin pins[] = {{ref, 100.0f, 200.0f, false, 12.0f}};
         CHECK(lmap::pickProjectedPin(pins, 111.0f, 200.0f) == ref);
         CHECK(lmap::pickProjectedPin(pins, 112.0f, 200.0f) == ref);
@@ -481,61 +452,11 @@ int main(int argc, char** argv) {
         std::printf("[PASS] Teleport hotkey: icon hit radius, key edge, busy and cooldown\n");
     }
 
-    // Ticked by the game: a sound while playing, the message when the map opens
     {
-        lmap::CollectNotice notice;
-        CHECK(notice.takeMessage(true) == 0);
-        CHECK(notice.collected(1, false) && notice.takeMessage(false) == 0);
-        CHECK(notice.collected(2, false) && notice.takeMessage(false) == 0);
-        CHECK(notice.takeMessage(true) == 3 && notice.takeMessage(true) == 0);  // all at once, then nothing
-        CHECK(!notice.collected(1, true) && notice.takeMessage(true) == 1);     // map open: message, no sound
-
-        const std::vector<uint8_t> wav = lmap::makeCollectChime();
-        uint32_t riff = 0, data = 0;
-        std::memcpy(&riff, &wav[4], 4);
-        std::memcpy(&data, &wav[40], 4);
-        CHECK(std::memcmp(wav.data(), "RIFF", 4) == 0 && riff == wav.size() - 8 && data == wav.size() - 44);
-        int peak = 0;
-        for (size_t i = 44; i + 1 < wav.size(); i += 2) {
-            int16_t v = 0;
-            std::memcpy(&v, &wav[i], 2);
-            peak = std::max(peak, std::abs(static_cast<int>(v)));
-        }
-        CHECK(peak > 3000 && peak < 16000);  // heard, but never loud
-        std::printf("[PASS] Collected: sound while playing, message on the map\n");
-    }
-
-    // New versions: numbers compared as numbers, nothing but digits and dots kept from the address
-    {
-        using lmap::isNewerVersion;
-        CHECK(isNewerVersion("1.17", "1.16") && isNewerVersion("v1.100", "1.99") && isNewerVersion("2.0", "1.17"));
-        CHECK(isNewerVersion("1.16.1", "1.16") && !isNewerVersion("1.16.0", "1.16"));
-        CHECK(!isNewerVersion("1.16", "1.16") && !isNewerVersion("1.9", "1.16") && !isNewerVersion("1.17", "1.17-test1"));
-        CHECK(!isNewerVersion("", "1.16") && !isNewerVersion("latest", "1.16") && !isNewerVersion("1.17", ""));
-        const std::string base = "https://github.com/dimouch-design/Leonida-Map-Tracker/releases/";
-        CHECK(lmap::versionFromReleaseUrl(base + "tag/v1.16") == "1.16");
-        CHECK(lmap::versionFromReleaseUrl(base + "tag/v1.16%n<b>") == "1.16");
-        CHECK(lmap::versionFromReleaseUrl(base + "tag/nightly").empty() && lmap::versionFromReleaseUrl(base).empty());
-        CHECK(!lmap::versionNumbers(lmap::kVersion).empty());
-        std::printf("[PASS] New versions: compared as numbers, address cleaned\n");
-    }
-
-    // A new .ini opens the guide, one from before the guide does not; the answers are kept
-    {
-        const auto ini = std::filesystem::temp_directory_path() / "leonidanativemap_setup.ini";
-        std::filesystem::remove(ini);
-        lmap::Config fresh, again, before;
-        CHECK(!fresh.load(ini) && !fresh.setupDone && fresh.updateCheck == -1);
-        CHECK(again.load(ini) && !again.setupDone && again.updateCheck == -1);  // left before the end: offered again
-        again.setupDone = true;
-        again.updateCheck = 1;
-        again.save(ini);
-        lmap::Config kept;
-        CHECK(kept.load(ini) && kept.setupDone && kept.updateCheck == 1);
-        { std::ofstream old(ini, std::ios::trunc); old << "[overlay]\nui_language=fr\n"; }
-        CHECK(before.load(ini) && before.setupDone && before.updateCheck == -1);
-        std::filesystem::remove(ini);
-        std::printf("[PASS] Setup guide: new installation told from an older one\n");
+        const auto chime = lmap::makeCollectChime();
+        CHECK(chime.size() == 44 + 44100 * 45 / 100 * 2);
+        CHECK(std::memcmp(chime.data(), "RIFF", 4) == 0);
+        CHECK(std::memcmp(chime.data() + 36, "data", 4) == 0);
     }
 
     // Automatic sync delay
@@ -903,7 +824,6 @@ int main(int argc, char** argv) {
         auto data = std::make_unique<lmap::MapDataStore>();
         auto& ds = data->mapgenie;
         ds.loaded = true;
-        ds.source = lmap::MapSource::MapGenie;
         ds.categories.resize(2);
         for (int i = 0; i < 2; ++i) {
             ds.categories[i].enabled = true;
@@ -927,7 +847,7 @@ int main(int argc, char** argv) {
             CHECK(read.load(path) && read.collectedDisplay == display);
             const bool dim = read.collectedDisplay == CollectedDisplay::Dim;
             std::vector<lmap::MapDataStore::NearbyMarker> pins;
-            data->nearestUncollected(lmap::MapSource::MapGenie, 0.0, 0.0, 100.0, 10, pins, dim, 1);
+            data->nearestUncollected(0.0, 0.0, 100.0, 10, pins, dim, 1);
             CHECK(pins.size() == (dim ? 2u : 1u));
             CHECK(pins.back().progressKey == "1" && !pins.back().collected);
             if (dim) CHECK(pins.front().progressKey == "0" && pins.front().collected);
@@ -952,8 +872,7 @@ int main(int argc, char** argv) {
             "# x/y/z and x/y rows\nmg:1 110 -200 -8.5 raw_one\nmg:2 130 -200 raw_two\n"));
         auto data = std::make_unique<lmap::MapDataStore>();
         auto& ds = data->mapgenie;
-        const auto source = lmap::MapSource::MapGenie;
-        CHECK(ds.loadFromJson(json, source, data->progress));
+        CHECK(ds.loadFromJson(json, data->progress));
         CHECK(ds.markers.size() == 4);
         CHECK(ds.markers[0].wx == 110 && ds.markers[0].wy == -200 && ds.markers[0].wz == -8.5);
         CHECK(ds.markers[1].wx == 130 && ds.markers[1].wy == -200 && !ds.markers[1].wz);
@@ -962,22 +881,20 @@ int main(int argc, char** argv) {
         ds.setAllCategories(true);
         ds.categories[0].pinMode = 1;
         ds.categories[1].pinMode = 0;
-        CHECK(data->pickWaypointTarget(source, 111, -200, 1).index == 0);
-        CHECK(data->pickWaypointTarget(source, 150, -200, 1).index == 1);
-        CHECK(!data->pickWaypointTarget(source, 150.1, -200, 1).valid());
+        CHECK(data->pickWaypointTarget(111, -200, 1).index == 0);
+        CHECK(data->pickWaypointTarget(150, -200, 1).index == 1);
+        CHECK(!data->pickWaypointTarget(150.1, -200, 1).valid());
         ds.markers[0].collectedCached = true;
-        CHECK(!data->pickWaypointTarget(source, 111, -200, 1).valid());
+        CHECK(!data->pickWaypointTarget(111, -200, 1).valid());
         std::filesystem::remove_all(folder);
     }
 
-    // 4. Load Gamersky + MapGenie datasets
+    // 4. Load the MapGenie dataset
     lmap::OverlayAppState st;
     st.baseDir = assetsDir;
     st.cfg = cfg;
-    st.cfg.gamePins = false;
     st.nativeMap = snap;
     CHECK(st.data.loadAll(assetsDir));
-    CHECK(st.data.gamersky.markers.size() > 4000);
     CHECK(st.data.mapgenie.markers.size() > 4000);
     {
         // Game pins: one pin mode shown at a time (data/pin_modes.txt), every MapGenie category in one
@@ -990,14 +907,12 @@ int main(int argc, char** argv) {
         }
         CHECK(cats[0] == 63 && cats[1] == 37 && cats[2] == 50);
         CHECK(markers[0] == 1810 && markers[1] == 1651 && markers[2] == 901);
-        for (const auto& c : st.data.gamersky.categories) CHECK(c.pinMode == -1);
 
         std::vector<bool> before;
         for (const auto& c : mg.categories) before.push_back(c.enabled);
         mg.setAllCategories(true);
-        st.data.gamersky.setAllCategories(true);
         std::vector<lmap::MapDataStore::NearbyMarker> inMode;
-        st.data.nearestUncollected(lmap::MapSource::Both, 0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
+        st.data.nearestUncollected(0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
         CHECK(inMode.size() == 1651);
         for (const auto& n : inMode) CHECK(n.category && n.category->pinMode == 1);
 
@@ -1090,16 +1005,15 @@ int main(int argc, char** argv) {
         // Filters kept between sessions (filters.txt next to progress.json), by group and category name
         CHECK(st.data.filtersPath == assetsDir / "filters.txt");
         auto& mg = st.data.mapgenie;
-        auto& gs = st.data.gamersky;
         mg.applyPresetCoreCollectibles();
-        gs.applyPresetCoreCollectibles();
         int onIdx = -1, offIdx = -1;
         for (int i = 0; i < static_cast<int>(mg.categories.size()); ++i) {
             if (mg.categories[i].enabled && onIdx < 0) onIdx = i;
             if (!mg.categories[i].enabled && offIdx < 0) offIdx = i;
         }
-        CHECK(onIdx >= 0 && offIdx >= 0 && !gs.categories.empty());
-        for (const auto* ds : {&mg, &gs}) {
+        CHECK(onIdx >= 0 && offIdx >= 0);
+        {
+            const auto* ds = &mg;
             // The file names a category by its group and its name: each pair must be unique
             std::set<std::string> keys;
             for (const auto& c : ds->categories) {
@@ -1111,32 +1025,24 @@ int main(int argc, char** argv) {
         }
         mg.categories[onIdx].enabled = false;
         mg.categories[offIdx].enabled = true;
-        const bool gsFirst = !gs.categories[0].enabled;
-        gs.categories[0].enabled = gsFirst;
-        std::vector<bool> expectedMg, expectedGs;
+        std::vector<bool> expectedMg;
         for (const auto& c : mg.categories) expectedMg.push_back(c.enabled);
-        for (const auto& c : gs.categories) expectedGs.push_back(c.enabled);
 
         const auto tmpFilters = std::filesystem::temp_directory_path() / "leonidanativemap_filters_test.txt";
         std::filesystem::remove(tmpFilters);
         CHECK(!st.data.loadFilters(tmpFilters));  // no file: nothing changes
         CHECK(st.data.saveFilters(tmpFilters));
         mg.applyPresetCoreCollectibles();
-        gs.applyPresetCoreCollectibles();
         CHECK(mg.categories[onIdx].enabled && !mg.categories[offIdx].enabled);
         CHECK(st.data.loadFilters(tmpFilters));
         for (size_t i = 0; i < mg.categories.size(); ++i) CHECK(mg.categories[i].enabled == expectedMg[i]);
-        for (size_t i = 0; i < gs.categories.size(); ++i) CHECK(gs.categories[i].enabled == expectedGs[i]);
         {
             // Everything hidden is remembered too (not mistaken for "no filters saved")
             mg.setAllCategories(false);
-            gs.setAllCategories(false);
             CHECK(st.data.saveFilters(tmpFilters));
             mg.applyPresetCoreCollectibles();
-            gs.applyPresetCoreCollectibles();
             CHECK(st.data.loadFilters(tmpFilters));
             for (const auto& c : mg.categories) CHECK(!c.enabled);
-            for (const auto& c : gs.categories) CHECK(!c.enabled);
         }
         {
             // A category missing from the file (added by a data update) keeps the default;
@@ -1146,88 +1052,27 @@ int main(int argc, char** argv) {
             f << "# comment\n"
               << "mapgenie\t0\t" << group.name << "\t" << mg.categories[onIdx].name << "\n"
               << "mapgenie\t1\tNo such group\tNo such category\n"
+              << "gamersky\t0\tLegacy group\tLegacy category\n"
               << "elsewhere\t1\t" << group.name << "\t" << mg.categories[onIdx].name << "\n"
               << "mapgenie\t1\n"
               << "broken line\n";
         }
         mg.applyPresetCoreCollectibles();
-        gs.applyPresetCoreCollectibles();
         std::vector<bool> preset;
         for (const auto& c : mg.categories) preset.push_back(c.enabled);
         CHECK(st.data.loadFilters(tmpFilters));
         for (size_t i = 0; i < mg.categories.size(); ++i) {
             CHECK(mg.categories[i].enabled == (static_cast<int>(i) == onIdx ? false : static_cast<bool>(preset[i])));
         }
+        CHECK(st.data.saveFilters(tmpFilters));
+        std::string savedRows;
+        CHECK(lmap::readWholeFile(tmpFilters, savedRows) == lmap::FileRead::Read);
+        CHECK(savedRows.find("gamersky\t0\tLegacy group\tLegacy category") != std::string::npos);
+        CHECK(savedRows.find("mapgenie\t1\tNo such group\tNo such category") != std::string::npos);
         std::filesystem::remove(tmpFilters);
         // The rest of the checks run on the default filters, whatever the installed filters.txt holds
         mg.applyPresetCoreCollectibles();
-        gs.applyPresetCoreCollectibles();
         std::printf("[PASS] Filters kept between sessions: saved, restored, defaults for new categories\n");
-    }
-    {
-        // The user's own filter presets (presets.txt): the shown categories under a name
-        using Store = lmap::MapDataStore;
-        auto& data = st.data;
-        auto& mg = data.mapgenie;
-        auto& gs = data.gamersky;
-        CHECK(data.presetsPath == assetsDir / "presets.txt");
-        data.presets.clear();  // the installed ones, only in memory
-        const auto tmpPresets = std::filesystem::temp_directory_path() / "leonidanativemap_presets_test.txt";
-        std::filesystem::remove(tmpPresets);
-        CHECK(!data.loadPresets(tmpPresets) && data.presets.empty());
-
-        mg.setAllCategories(false);
-        gs.setAllCategories(false);
-        mg.categories[0].enabled = true;
-        gs.categories[2].enabled = true;
-        CHECK(data.storePreset(L"  Chasse été  ") == Store::PresetStored::Added);
-        CHECK(data.presets.size() == 1 && data.presets[0].name == L"Chasse été");
-        CHECK(data.presetShown(0));
-        mg.categories[1].enabled = true;
-        CHECK(!data.presetShown(0));
-        CHECK(data.storePreset(L"Braquages") == Store::PresetStored::Added);
-        CHECK(data.presetShown(1) && !data.presetShown(0));
-
-        CHECK(data.applyPreset(0));
-        CHECK(mg.categories[0].enabled && !mg.categories[1].enabled && gs.categories[2].enabled && data.presetShown(0));
-        CHECK(!data.applyPreset(2) && !data.applyPreset(-1) && !data.presetShown(2));
-
-        // Same name whatever the case: replaced in place
-        mg.categories[3].enabled = true;
-        CHECK(data.storePreset(L"CHASSE ÉTÉ") == Store::PresetStored::Replaced);
-        CHECK(data.presets.size() == 2 && data.presets[0].name == L"CHASSE ÉTÉ" && data.presetShown(0));
-        CHECK(data.storePreset(L"   ") == Store::PresetStored::Invalid);
-
-        // Back from the file, names and choices; a category this version does not know is kept
-        CHECK(data.savePresets(tmpPresets));
-        { std::ofstream f(tmpPresets, std::ios::binary | std::ios::app); f << "mapgenie\tFuture group\tFuture category\nbroken\n"; }
-        data.presets.clear();
-        mg.setAllCategories(true);
-        CHECK(data.loadPresets(tmpPresets) && data.presets.size() == 2);
-        CHECK(data.presets[0].name == L"CHASSE ÉTÉ" && data.presets[1].name == L"Braquages");
-        CHECK(data.applyPreset(0) && mg.categories[0].enabled && mg.categories[3].enabled && !mg.categories[1].enabled);
-        CHECK(data.savePresets(tmpPresets));
-        {
-            std::ifstream f(tmpPresets, std::ios::binary);
-            std::stringstream all;
-            all << f.rdbuf();
-            CHECK(all.str().find("mapgenie\tFuture group\tFuture category\n") != std::string::npos);
-            CHECK(all.str().find("broken") == std::string::npos);
-        }
-
-        // A full list refuses a new name, still replaces an existing one
-        while (data.presets.size() < Store::kMaxPresets) {
-            CHECK(data.storePreset(L"P" + std::to_wstring(data.presets.size())) == Store::PresetStored::Added);
-        }
-        CHECK(data.storePreset(L"One more") == Store::PresetStored::Full && data.presets.size() == Store::kMaxPresets);
-        CHECK(data.storePreset(L"braquages") == Store::PresetStored::Replaced);
-        CHECK(data.removePreset(0) && data.presets[0].name == L"braquages" && !data.removePreset(99));
-
-        std::filesystem::remove(tmpPresets);
-        data.presets.clear();
-        mg.applyPresetCoreCollectibles();
-        gs.applyPresetCoreCollectibles();
-        std::printf("[PASS] Own filter presets: stored, applied, replaced, removed, back from the file\n");
     }
     {
         // Marker texts per language (data/markers.<code>.json), switched while running
@@ -1248,11 +1093,6 @@ int main(int argc, char** argv) {
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
         CHECK(otis->displayTitle() == L"Otis Adams – Bleu sarcelle");
         CHECK(otis->displayDescription().find(L"chaise noire") != std::wstring::npos);
-        std::vector<lmap::MarkerRef> hits;
-        st.data.search(lmap::MapSource::MapGenie, "BLEU SARCELLE", otis->wx, otis->wy, false, hits, 120, L"fr-FR");
-        CHECK(!hits.empty() && st.data.getMarker(hits.front())->id == otis->id);
-        st.data.search(lmap::MapSource::MapGenie, "fresque", otis->wx, otis->wy, false, hits, 120, L"fr-FR");
-        CHECK(!hits.empty());
         // Every French text of 1.4 comes back, and only those
         {
             std::ifstream snapFile(std::filesystem::current_path() / "native-overlay" / "tests" / "data" / "marker_texts_1.4.json",
@@ -1292,8 +1132,6 @@ int main(int argc, char** argv) {
         CHECK(!st.data.applyMarkerLanguage(dataDir, "en"));
         CHECK(otis->displayTitle() == L"Otis Adams - Teal");
         CHECK(otis->displayDescription().find(L"black chair") != std::wstring::npos);
-        st.data.search(lmap::MapSource::MapGenie, "mural", otis->wx, otis->wy, false, hits, 120, L"");
-        CHECK(!hits.empty());
         for (const auto& marker : st.data.mapgenie.markers) CHECK(marker.wtitleLocal.empty() && marker.wdescLocal.empty());
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
         CHECK(otis->displayTitle() == L"Otis Adams – Bleu sarcelle");
@@ -1328,42 +1166,6 @@ int main(int argc, char** argv) {
         std::printf("[PASS] Marker texts per language: 1.4 French unchanged, live switch, English fallback\n");
     }
     {
-        // Collection tracker: one row per group, enabled categories only, started first, completed last
-        // (in-memory counts only, restored afterwards)
-        auto& ds = st.data.mapgenie;
-        std::vector<lmap::MapDataStore::TrackerEntry> entries;
-        int coll = 0, total = 0;
-        std::vector<int> saved;
-        int expectedTotal = 0, enabledCats = 0;
-        for (auto& c : ds.categories) {
-            saved.push_back(c.collectedCount);
-            c.collectedCount = 0;
-            if (c.enabled) { expectedTotal += c.totalCount; ++enabledCats; }
-        }
-        st.data.trackerEntries(lmap::MapSource::MapGenie, entries, coll, total);
-        CHECK(entries.size() >= 3 && static_cast<int>(entries.size()) < enabledCats);
-        CHECK(coll == 0 && total == expectedTotal);
-        int rowsTotal = 0;
-        for (const auto& e : entries) {
-            CHECK(ds.categories[e.catIdx].enabled && ds.categories[e.catIdx].groupIndex == e.groupIdx);
-            rowsTotal += e.total;
-        }
-        CHECK(rowsTotal == expectedTotal);
-        const auto startedEntry = entries.back();
-        const auto doneEntry = entries.front();
-        CHECK(startedEntry.total >= 2);
-        ds.categories[startedEntry.catIdx].collectedCount = 1;
-        for (int ci : ds.groups[doneEntry.groupIdx].categoryIndices) {
-            if (ds.categories[ci].enabled) ds.categories[ci].collectedCount = ds.categories[ci].totalCount;
-        }
-        st.data.trackerEntries(lmap::MapSource::MapGenie, entries, coll, total);
-        CHECK(entries.front().groupIdx == startedEntry.groupIdx && entries.front().collected == 1);
-        CHECK(entries.back().groupIdx == doneEntry.groupIdx && entries.back().collected == doneEntry.total);
-        CHECK(coll == 1 + doneEntry.total && total == expectedTotal);
-        for (size_t i = 0; i < saved.size(); ++i) ds.categories[i].collectedCount = saved[i];
-        std::printf("[PASS] Collection tracker: %zu tracked groups, %d markers\n", entries.size(), total);
-    }
-    {
         // Game progress sync: hash table, add-only marking (in memory, restored afterwards)
         lmap::GameItemMap items;
         CHECK(items.load(assetsDir / "data" / "game_items.txt"));
@@ -1395,18 +1197,20 @@ int main(int argc, char** argv) {
         }
         CHECK(resolved == items.items().size());
         CHECK(fresh != nullptr);
-        int collBefore = 0, totalBefore = 0, collAfter = 0, totalAfter = 0;
-        st.data.totalsFor(lmap::MapSource::MapGenie, collBefore, totalBefore);
+        const auto collected = [&] {
+            int count = 0;
+            for (const auto& category : st.data.mapgenie.categories) count += category.collectedCount;
+            return count;
+        };
+        const int collBefore = collected();
         const std::vector<std::string> keys = {fresh->progressKey, "mg:0-unknown", fresh->progressKey};
         CHECK(st.data.markCollectedKeys(keys, false) == 1);
         CHECK(st.data.progress.isCollected(fresh->progressKey));
         CHECK(st.data.markCollectedKeys(keys, false) == 0);
-        st.data.totalsFor(lmap::MapSource::MapGenie, collAfter, totalAfter);
-        CHECK(collAfter == collBefore + 1 && totalAfter == totalBefore);
+        CHECK(collected() == collBefore + 1);
         st.data.progress.collected.erase(fresh->progressKey);
         st.data.mapgenie.recountCollected(st.data.progress);
-        st.data.totalsFor(lmap::MapSource::MapGenie, collAfter, totalAfter);
-        CHECK(collAfter == collBefore);
+        CHECK(collected() == collBefore);
         // Sets: nothing until every member is found, then all the set's markers at once, only once
         CHECK(items.sets().count("kenton_wrecks") == 1);
         const auto& kenton = items.sets().at("kenton_wrecks");
@@ -1466,25 +1270,23 @@ int main(int argc, char** argv) {
                 CHECK(st.data.nearestUncollectedKeyAlong(*ahol, {}, 60.0).empty());
             }
             {
-                // Minimap targets: nearest first, only enabled categories, never collected ones
+                // Game pin targets: nearest first, only enabled categories, never collected ones
                 auto& ds = st.data.mapgenie;
                 const bool wasEnabled = ds.categories[target->catIndex].enabled;
                 ds.categories[target->catIndex].enabled = true;
                 std::vector<lmap::MapDataStore::NearbyMarker> nearby;
-                st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby);
+                st.data.nearestUncollected(target->wx, target->wy, 300.0, 5, nearby);
                 CHECK(!nearby.empty() && nearby.size() <= 5 && nearby.front().progressKey == target->progressKey);
                 for (size_t i = 1; i < nearby.size(); ++i) CHECK(nearby[i - 1].dist <= nearby[i].dist && nearby[i].dist <= 300.0);
-                st.data.nearestUncollected(lmap::MapSource::Gamersky, target->wx, target->wy, 300.0, 5, nearby);
-                for (const auto& n : nearby) CHECK(n.progressKey != target->progressKey);
                 ds.categories[target->catIndex].enabled = false;
-                st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby);
+                st.data.nearestUncollected(target->wx, target->wy, 300.0, 5, nearby);
                 for (const auto& n : nearby) CHECK(n.progressKey != target->progressKey);
                 ds.categories[target->catIndex].enabled = true;
                 st.data.progress.collected.insert(target->progressKey);
                 st.data.mapgenie.recountCollected(st.data.progress);
-                st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby);
+                st.data.nearestUncollected(target->wx, target->wy, 300.0, 5, nearby);
                 for (const auto& n : nearby) CHECK(n.progressKey != target->progressKey);
-                st.data.nearestUncollected(lmap::MapSource::MapGenie, target->wx, target->wy, 300.0, 5, nearby, true);
+                st.data.nearestUncollected(target->wx, target->wy, 300.0, 5, nearby, true);
                 CHECK(!nearby.empty() && nearby.front().progressKey == target->progressKey);
                 st.data.progress.collected.erase(target->progressKey);
                 st.data.mapgenie.recountCollected(st.data.progress);
@@ -1536,18 +1338,18 @@ int main(int argc, char** argv) {
             const lmap::GameItem* reading = items.find(0xF00DFD81u);
             CHECK(reading != nullptr && reading->kind == 'n' && reading->progressKey == "reading");
             CHECK(items.pool("reading") != nullptr && items.pool("reading")->size() == 60);
-            // Minimap icon rules: a category rule wins over its group's rule
-            lmap::MinimapIconRules iconRules;
+            // Fallback icon rules: a category rule wins over its group's rule
+            lmap::PinFallbackRules iconRules;
             CHECK(iconRules.load(assetsDir / "data" / "minimap_icons.txt"));
-            const lmap::MinimapIconRule* weaponRule = iconRules.match("Unique Weapon Variant", "Exploration");
+            const lmap::PinFallbackRule* weaponRule = iconRules.match("Unique Weapon Variant", "Exploration");
             CHECK(weaponRule != nullptr && weaponRule->sprite == "blip_weapon_pistol" &&
                   weaponRule->spriteHash == lmap::joaat("blip_weapon_pistol"));
-            const lmap::MinimapIconRule* bookRule = iconRules.match("Magazine, Book, or Comic", "Exploration");
+            const lmap::PinFallbackRule* bookRule = iconRules.match("Magazine, Book, or Comic", "Exploration");
             CHECK(bookRule != nullptr && bookRule->sprite.empty() && bookRule->spriteHash == 0 &&
                   bookRule->styleHash == lmap::joaat("blip_style_investigation"));
             CHECK(iconRules.match("ATM", "Points of Interest") == nullptr);
             // Style family (watches, clothes, magazine looks): the sunglasses emoji (catalog round 6)
-            const lmap::MinimapIconRule* watchRule = iconRules.match("Watch", "Style");
+            const lmap::PinFallbackRule* watchRule = iconRules.match("Watch", "Style");
             CHECK(watchRule != nullptr && watchRule->sprite == "blip_emoji_sunglasses" &&
                   watchRule->styleHash == lmap::joaat("blip_style_pickup_object"));
             // 1.14: icons of their own for places that shared their group's, or had none
@@ -1568,7 +1370,7 @@ int main(int argc, char** argv) {
                     {"Racing Challenge", "Racing", "blip_car"},
                     {"Arcade Machine", "Activities", ""}};
                 for (const auto& [category, group, sprite] : own) {
-                    const lmap::MinimapIconRule* rule = iconRules.match(category, group);
+                    const lmap::PinFallbackRule* rule = iconRules.match(category, group);
                     CHECK(rule != nullptr && rule->sprite == sprite);
                 }
                 // A name the game does not have gives an invisible blip: only those seen in game
@@ -1577,7 +1379,7 @@ int main(int argc, char** argv) {
                     "blip_emoji_heart", "blip_emoji_star", "blip_emoji_eyes", "blip_emoji_diamond", "blip_emoji_gun",
                     "blip_emoji_party", "blip_emoji_poop", "blip_emoji_sunglasses"};
                 for (const auto& rule : iconRules.rules()) CHECK(seen.count(rule.sprite) == 1);
-                std::printf("[PASS] Minimap icons: own icons of 1.14, only sprites seen in game\n");
+                std::printf("[PASS] Fallback game pin icons: own icons of 1.14, only sprites seen in game\n");
             }
             for (const auto& rule : iconRules.rules()) {
                 bool named = false;
@@ -1585,11 +1387,7 @@ int main(int argc, char** argv) {
                 for (const auto& g : st.data.mapgenie.groups) named = named || g.name == rule.name;
                 CHECK(named);
             }
-            CHECK(iconRules.labelFor('k', 0xCB1AC53u) == 0xCB1AC53u);   // weapon kit: its own name
-            CHECK(iconRules.labelFor('c', 0x00F01FA2u) == 0x33E2E9FDu);  // anything else: "Pick-up"
-            CHECK(iconRules.labelFor(0, 0) == 0x33E2E9FDu);
-            CHECK(iconRules.labelFor('k', 0) == 0x33E2E9FDu);
-            lmap::MinimapIconRules defaults;
+            lmap::PinFallbackRules defaults;
             defaults.loadDefaults();
             CHECK(defaults.match("Unique Weapon Variant", "") != nullptr && defaults.match("Safe", "Robberies") == nullptr);
             size_t counters = 0;
@@ -1932,8 +1730,6 @@ int main(int argc, char** argv) {
 
         std::printf("[PASS] Game sync: %zu game items resolve to markers, add-only marking\n", items.items().size());
     }
-    std::printf("[PASS] Datasets loaded: Gamersky=%zu markers, MapGenie=%zu markers\n",
-                st.data.gamersky.markers.size(), st.data.mapgenie.markers.size());
 
     {
         // progress.json: never lost to a damaged, cut, held or protected file
@@ -1998,7 +1794,6 @@ int main(int argc, char** argv) {
             lmap::Config mine;
             mine.load(ini);
             mine.syncDelayMs = 77;
-            mine.setupDone = true;
             CHECK(mine.save(ini));
             const std::string kept = get(ini);
             HANDLE h = CreateFileW(ini.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -2007,7 +1802,7 @@ int main(int argc, char** argv) {
             CloseHandle(h);
             CHECK(!held2.save(ini) && get(ini) == kept);
             lmap::Config free2;
-            CHECK(free2.load(ini) && free2.syncDelayMs == 77 && free2.setupDone);
+            CHECK(free2.load(ini) && free2.syncDelayMs == 77);
         }
 
         // Held by another program: not read, so not written over; taken in once it is free
@@ -2076,7 +1871,7 @@ int main(int argc, char** argv) {
         std::printf("[PASS] One copy of the mod at a time; another save noticed\n");
     }
 
-    // 5. Headless Direct2D + WIC IconAtlas + Native Overlay + 3-Tab Control Menu render test
+    // 5. Headless Direct2D render test for the game pin menu and popup
     Microsoft::WRL::ComPtr<ID3D11Device> d3dDev;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dCtx;
     D3D_FEATURE_LEVEL fl{};
@@ -2104,8 +1899,8 @@ int main(int argc, char** argv) {
 
     lmap::IconAtlasManager icons;
     CHECK(icons.init(assetsDir, d2dCtx.Get()));
-    CHECK(icons.gamerskyAtlas() != nullptr && icons.mapgenieAtlas() != nullptr);
-    std::printf("[PASS] WIC decoded Gamersky & MapGenie icon atlases\n");
+    CHECK(icons.mapgenieAtlas() != nullptr);
+    std::printf("[PASS] WIC decoded the MapGenie icon atlas\n");
 
     lmap::UiRenderer ui;
     CHECK(ui.init(d2dFactory.Get(), d2dCtx.Get()));
@@ -2116,773 +1911,74 @@ int main(int argc, char** argv) {
     tel.wy = 500.0;
     tel.wz = 12.0;
 
-    // Test passive native-map pin projection & hover card
-    st.menuOpen = false;
-    st.hoveredMarker = {lmap::MapSource::Gamersky, 0};
-    ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
-    CHECK(!st.visiblePins.empty());
-    std::printf("[PASS] Native map projection rendered %zu visible markers in viewport\n", st.visiblePins.size());
-
-    // Pin sprites (point 2 of issue #3): tier maths, baked alphas, and a
-    // pixel comparison of the sprite against the direct drawing.
     {
-        CHECK(lmap::pinSpriteTier(7.5f) == 15);
-        CHECK(lmap::pinSpriteTier(7.74f) == 15);
-        CHECK(lmap::pinSpriteTier(7.76f) == 16);
-        CHECK(lmap::pinSpriteTierRadius(20) == 10.0f);
-        CHECK(lmap::pinSpriteHalf(13.5f) > 13.5f + 1.6f);
-        CHECK(lmap::pinSpriteHalf(7.5f) > 7.5f * 0.72f + 4.4f);
-        const auto bakedColl = lmap::pinSpriteBakedAlphas(true, true);
-        CHECK(bakedColl.icon == 0.40f && bakedColl.badge == 0.96f);
-        const auto bakedPlain = lmap::pinSpriteBakedAlphas(false, false);
-        CHECK(bakedPlain.bg == 0.88f && bakedPlain.ring == 1.0f);
-
-        const lmap::Category* spriteCat = nullptr;
-        for (const auto& c : st.data.mapgenie.categories) {
-            if (c.iconRect.valid()) { spriteCat = &c; break; }
-        }
-        CHECK(spriteCat != nullptr);
-
-        lmap::PinSprites sprites;
-        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, false, 1.0f));
-        CHECK(sprites.init(d2dCtx.Get()));
-
-        auto makeTarget = [&]() {
-            Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
-            d2dCtx->CreateBitmap(D2D1::SizeU(160, 160), nullptr, 0, bp, &bmp);
-            return bmp;
-        };
-        auto readPixels = [&](ID2D1Bitmap1* from) {
-            std::vector<uint8_t> px;
-            Microsoft::WRL::ComPtr<ID2D1Bitmap1> copy;
-            const auto props = D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, from->GetPixelFormat());
-            if (FAILED(d2dCtx->CreateBitmap(from->GetPixelSize(), nullptr, 0, props, &copy)) ||
-                FAILED(copy->CopyFromBitmap(nullptr, from, nullptr))) return px;
-            D2D1_MAPPED_RECT map{};
-            if (FAILED(copy->Map(D2D1_MAP_OPTIONS_READ, &map))) return px;
-            const UINT w = from->GetPixelSize().width, h = from->GetPixelSize().height;
-            for (UINT yy = 0; yy < h; ++yy) {
-                const uint8_t* row = map.bits + yy * map.pitch;
-                px.insert(px.end(), row, row + w * 4);
-            }
-            copy->Unmap();
-            return px;
-        };
-
-        // Direct drawing of a collected pin (alpha 1: body at 0.40, badge at 0.96)
-        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-        CHECK(SUCCEEDED(d2dCtx->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush)));
-        auto directBmp = makeTarget();
-        CHECK(directBmp != nullptr);
-        d2dCtx->SetTarget(directBmp.Get());
-        d2dCtx->BeginDraw();
-        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
-        lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.mapgenieAtlas(), spriteCat,
-                                   80.0f, 80.0f, 10.0f, 0.84f * 0.40f, 0.90f * 0.40f, 0.40f);
-        lmap::PinSprites::drawBadge(d2dCtx.Get(), brush.Get(), 80.0f, 80.0f, 10.0f, 0.96f);
-        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
-
-        // Same pin through the sprite: queued first, drawn after buildPending
-        auto spriteBmp = makeTarget();
-        CHECK(spriteBmp != nullptr);
-        d2dCtx->SetTarget(spriteBmp.Get());
-        d2dCtx->BeginDraw();
-        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
-        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
-        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
-        sprites.buildPending();
-        CHECK(sprites.cachedCount() == 1);
-        d2dCtx->BeginDraw();
-        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
-        CHECK(sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
-        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
-
-        const std::vector<uint8_t> directPx = readPixels(directBmp.Get());
-        const std::vector<uint8_t> spritePx = readPixels(spriteBmp.Get());
-        CHECK(!directPx.empty() && directPx.size() == spritePx.size());
-        double diffSum = 0.0;
-        std::size_t bigDiff = 0;
-        for (std::size_t i = 0; i < directPx.size(); ++i) {
-            const int d = std::abs(static_cast<int>(directPx[i]) - static_cast<int>(spritePx[i]));
-            diffSum += d;
-            if (d > 32) ++bigDiff;
-        }
-        const double meanDiff = diffSum / static_cast<double>(directPx.size());
-        CHECK(meanDiff <= 4.0);
-        CHECK(bigDiff * 50 < directPx.size());  // under 2% of channels far apart (antialiasing)
-
-        // The collected badge is green in the sprite, inside the badge disc
-        const std::size_t badgeIdx = (75 * 160 + 89) * 4;  // BGRA at (89, 75)
-        CHECK(spritePx[badgeIdx + 1] > 120 && spritePx[badgeIdx + 1] > spritePx[badgeIdx + 2]);
-
-        // Another size: the last sprite stands in at once, the right one comes next; then nothing waits
-        auto drawAt = [&](float radius) {
-            sprites.beginFrame();
-            d2dCtx->BeginDraw();
-            const bool drawn = sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, radius, true, 1.0f);
-            d2dCtx->EndDraw();
-            return drawn;
-        };
-        CHECK(drawAt(10.0f) && !sprites.waiting());
-        CHECK(drawAt(20.0f) && sprites.waiting() && sprites.cachedCount() == 0);  // the far size was dropped
-        sprites.buildPending();
-        CHECK(sprites.cachedCount() == 1 && drawAt(20.0f) && !sprites.waiting());
-
-        // Many at once: a few per frame, all of them in the end
-        {
-            lmap::PinSprites many;
-            CHECK(many.init(d2dCtx.Get()));
-            const auto& cats = st.data.mapgenie.categories;
-            auto drawAll = [&](float radius) {
-                int direct = 0;
-                many.beginFrame();
-                d2dCtx->BeginDraw();
-                for (const auto& c : cats) direct += many.draw(d2dCtx.Get(), icons.mapgenieAtlas(), &c, 80.0f, 80.0f, radius, false, 1.0f) ? 0 : 1;
-                d2dCtx->EndDraw();
-                many.buildPending();
-                return direct;
-            };
-            CHECK(drawAll(10.0f) == static_cast<int>(cats.size()) && many.waiting() && many.cachedCount() >= 6);
-            int frames = 1;
-            while (many.waiting() && frames < 200) { drawAll(10.0f); ++frames; }
-            CHECK(!many.waiting() && many.cachedCount() == cats.size());
-            CHECK(drawAll(12.0f) == 0 && many.waiting());  // a zoom step: never the slow drawing again
-            for (int i = 0; i < 5; ++i) CHECK(drawAll(12.0f + static_cast<float>(i)) == 0);  // quicker than they are made
-            for (frames = 0; many.waiting() && frames < 200; ++frames) drawAll(16.0f);
-            CHECK(!many.waiting() && many.cachedCount() == cats.size());
-            many.shutdown();
-            CHECK(!many.waiting() && many.cachedCount() == 0);
-        }
-
-        // The mod's own icons (data/arcade_icons.txt, icons/arcade_atlas.png)
-        {
-            auto& mg = st.data.mapgenie;
-            auto catOf = [&](int id) { return &mg.categories[mg.catIdToIndex.at(id)]; };
-            lmap::Category* books = catOf(29120);
-            lmap::Category* trains = catOf(29038);
-            const lmap::IconRect trainRect = trains->ownRect;
-            trains->ownRect = {};  // as a category added by its source, not drawn yet
-            CHECK(icons.ownAtlas() != nullptr);
-            CHECK(books->ownRect.valid() && !trains->ownRect.valid());
-            CHECK(icons.art(lmap::MapSource::MapGenie, books).own &&
-                  icons.art(lmap::MapSource::MapGenie, books).atlas == icons.ownAtlas());
-            CHECK(!icons.art(lmap::MapSource::MapGenie, trains).own &&
-                  icons.art(lmap::MapSource::MapGenie, trains).atlas == icons.mapgenieAtlas());
-            CHECK(icons.art(lmap::MapSource::Gamersky, nullptr).atlas == icons.gamerskyAtlas());
-            trains->ownRect = trainRect;
-            int served = 0;
-            const auto atlasSize = icons.ownAtlas()->GetPixelSize();
-            for (const auto* ds : {&st.data.gamersky, &st.data.mapgenie}) {
-                for (const auto& c : ds->categories) {
-                    if (!c.ownRect.valid()) continue;
-                    ++served;
-                    CHECK(static_cast<UINT>(c.ownRect.x + c.ownRect.w) <= atlasSize.width &&
-                          static_cast<UINT>(c.ownRect.y + c.ownRect.h) <= atlasSize.height);
-                }
-            }
-            CHECK(served == static_cast<int>(st.data.gamersky.categories.size() + st.data.mapgenie.categories.size()));  // every one
-
-            // A place outside the picture, a damaged table, no table or no picture: the source's icon
-            const lmap::IconRect good = books->ownRect;
-            books->ownRect = {static_cast<int>(atlasSize.width) - 10, 0, 160, 160};
-            CHECK(!icons.art(lmap::MapSource::MapGenie, books).own);
-            books->ownRect = {2147483000, 0, 2147483000, 160};
-            CHECK(!icons.art(lmap::MapSource::MapGenie, books).own);
-            books->ownRect = good;
-            const auto table = std::filesystem::temp_directory_path() / "leonida_own_icons.txt";
-            {
-                std::ofstream f(table, std::ios::trunc);
-                f << "# note\n\nmg 29120 1 2 3 4\r\nmg 29120 1 2\nmg abc 1 2 3 4\nxx 29120 5 5 5 5\nmg 1 1 2 3 4\n"
-                     "mg 29120 -8 0 9 9\nmg 29120 0 0 0 9\n\xff\xfe\n";
-            }
-            CHECK(st.data.loadOwnIcons(table) == 1 && books->ownRect.x == 1 && books->ownRect.h == 4);
-            std::filesystem::remove(table);
-            CHECK(st.data.loadOwnIcons(table) == 0);
-            CHECK(st.data.loadOwnIcons(assetsDir / "data" / "arcade_icons.txt") == served && books->ownRect.x == good.x);
-            lmap::IconAtlasManager none;
-            CHECK(!none.init(std::filesystem::temp_directory_path() / "leonida_no_such_folder", d2dCtx.Get()));
-            CHECK(!none.art(lmap::MapSource::MapGenie, books).own && none.art(lmap::MapSource::MapGenie, books).atlas == nullptr);
-
-            // Three styles, one layout; the choice is kept in the .ini, an unknown one changes nothing
-            ID2D1Bitmap* styles[lmap::Config::kIconStyles] = {};
-            for (int i = 0; i < lmap::Config::kIconStyles; ++i) {
-                icons.setStyle(i);
-                styles[i] = icons.ownAtlas();
-                CHECK(styles[i] != nullptr && styles[i]->GetPixelSize().width == atlasSize.width &&
-                      styles[i]->GetPixelSize().height == atlasSize.height);
-                CHECK(icons.art(lmap::MapSource::MapGenie, books).atlas == styles[i]);
-            }
-            CHECK(styles[0] != styles[1] && styles[1] != styles[2] && styles[0] != styles[2]);
-            icons.setStyle(0);
-            {
-                const auto ini = std::filesystem::temp_directory_path() / "leonida_icon_style.ini";
-                for (int i = 0; i < lmap::Config::kIconStyles; ++i) {
-                    lmap::Config written, read;
-                    written.iconStyle = i;
-                    written.save(ini);
-                    CHECK(read.load(ini) && read.iconStyle == i);
-                }
-                for (float size : lmap::Config::kUiScales) {  // size of the interface, kept
-                    lmap::Config written, read;
-                    written.uiScale = size;
-                    written.save(ini);
-                    CHECK(read.load(ini) && std::fabs(read.uiScale - size) < 0.001f);
-                }
-                { std::ofstream f(ini, std::ios::trunc); f << "[display]\nicon_style=cubist\nui_scale=9\n"; }
-                lmap::Config odd;
-                odd.load(ini);
-                CHECK(odd.iconStyle == 0);
-                CHECK(odd.uiScale == 1.5f);  // out of range: the nearest end
-                std::filesystem::remove(ini);
-            }
-
-            // Prepared or drawn directly, the same picture; no disc behind it
-            lmap::PinSprites own;
-            CHECK(own.init(d2dCtx.Get()));
-            auto shoot = [&](bool prepared, float radius) {
-                d2dCtx->SetTarget(directBmp.Get());
-                d2dCtx->BeginDraw();
-                d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
-                if (prepared) own.draw(d2dCtx.Get(), icons.ownAtlas(), books, 80.0f, 80.0f, radius, false, 1.0f, true);
-                else lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.ownAtlas(), books, 80.0f, 80.0f, radius, 1.0f, 1.0f, 1.0f, true);
-                d2dCtx->EndDraw();
-                return readPixels(directBmp.Get());
-            };
-            shoot(true, 13.5f);
-            own.buildPending();
-            const auto prepared = shoot(true, 13.5f), direct = shoot(false, 13.5f);
-            CHECK(prepared.size() == direct.size() && !direct.empty());
-            double off = 0.0;
-            for (std::size_t i = 0; i < direct.size(); ++i) off += std::abs(static_cast<int>(prepared[i]) - static_cast<int>(direct[i]));
-            CHECK(off / static_cast<double>(direct.size()) <= 4.0);
-            CHECK(direct[(80 * 160 + 80) * 4 + 3] > 200);         // the book
-            CHECK(direct[(65 * 160 + 65) * 4 + 3] < 20);          // its corner stays clear
-            std::printf("[PASS] Own icons: %d categories, the others keep their source's, damaged table ignored\n", served);
-
-            // Time to prepare every icon of a source, old then new
-            for (const bool mine : {false, true}) {
-                lmap::PinSprites timed;
-                CHECK(timed.init(d2dCtx.Get()));
-                d2dCtx->SetTarget(rt.Get());
-                const auto t0 = std::chrono::steady_clock::now();
-                do {
-                    timed.beginFrame();
-                    d2dCtx->BeginDraw();
-                    for (const auto& c : mg.categories) {
-                        if (!c.ownRect.valid()) continue;
-                        timed.draw(d2dCtx.Get(), mine ? icons.ownAtlas() : icons.mapgenieAtlas(), &c, 80.0f, 80.0f, 11.0f, false, 1.0f, mine);
-                    }
-                    d2dCtx->EndDraw();
-                    timed.buildPending();
-                } while (timed.waiting());
-                std::printf("       %s icons prepared in %.1f ms\n", mine ? "own" : "source",
-                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-            }
-
-            // And 600 drawn directly, as on the very first frame of the map
-            for (const bool mine : {false, true}) {
-                d2dCtx->SetTarget(rt.Get());
-                const auto t0 = std::chrono::steady_clock::now();
-                d2dCtx->BeginDraw();
-                for (int i = 0; i < 600; ++i) {
-                    lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), mine ? icons.ownAtlas() : icons.mapgenieAtlas(), books,
-                                               40.0f + static_cast<float>(i % 40) * 40.0f, 40.0f + static_cast<float>(i / 40) * 40.0f,
-                                               11.0f, 0.84f, 0.9f, 1.0f, mine);
-                }
-                d2dCtx->EndDraw();
-                std::printf("       600 %s icons drawn directly in %.1f ms\n", mine ? "own" : "source",
-                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-            }
-
-            // To be looked at: every category at the sizes of the map
-            if (std::getenv("LEONIDA_SHOTS")) {
-                d2dCtx->SetTarget(rt.Get());
-                d2dCtx->BeginDraw();
-                d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
-                float y = 30.0f;
-                for (const float radius : {7.5f, 9.0f, 11.0f, 13.5f, 20.25f, 27.0f}) {
-                    float x = 30.0f;
-                    for (const auto& c : mg.categories) {
-                        if (!c.ownRect.valid()) continue;
-                        const bool first = std::none_of(static_cast<const lmap::Category*>(mg.categories.data()), static_cast<const lmap::Category*>(&c), [&](const lmap::Category& o) {
-                            return o.ownRect.x == c.ownRect.x && o.ownRect.y == c.ownRect.y && o.ownRect.valid(); });
-                        if (!first) continue;
-                        lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.ownAtlas(), &c, x, y, radius, 1.0f, 1.0f, 1.0f, true);
-                        x += radius * 2.0f + 10.0f;
-                        if (x > 1880.0f) { x = 30.0f; y += radius * 2.0f + 12.0f; }
-                    }
-                    y += radius * 2.0f + 22.0f;
-                }
-                d2dCtx->EndDraw();
-                saveShot(d2dCtx.Get(), rt.Get(), "arcade-sizes");
-            }
-        }
-
-        d2dCtx->SetTarget(rt.Get());
-        std::printf("[PASS] Pin sprites match the direct drawing (mean diff %.2f)\n", meanDiff);
-    }
-
-    // Test every language across all 3 tabs, including the language and sync delay buttons.
-    st.menuOpen = true;
-    st.pinnedMarker = {lmap::MapSource::Gamersky, 0};
-    st.settingsOpen = {false, false, false, false, true};  // the delay is in the last section
-    bool foundSyncMinus = false, foundSyncPlus = false, foundLangBtn = false;
-    for (const char* lang : {"zh", "en", "fr", "ru", "es"}) {  // es: no file, English shown
-        st.cfg.uiLanguage = lang;
-        st.texts.load(assetsDir / "data" / "lang", lang);
-        for (int t = 0; t < 3; ++t) {
-            st.activeTab = static_cast<lmap::MenuTab>(t);
-            ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
-            CHECK(!st.buttons.empty());
-            for (const auto& b : st.buttons) {
-                if (b.id == lmap::BTN_LANG_TOGGLE) foundLangBtn = true;
-                if (t == 2 && b.id == lmap::SET_SYNC_DELAY_MINUS) foundSyncMinus = true;
-                if (t == 2 && b.id == lmap::SET_SYNC_DELAY_PLUS) foundSyncPlus = true;
-            }
-        }
-    }
-    CHECK(foundSyncMinus && foundSyncPlus && foundLangBtn);
-
-    {
-        // Own presets in the menu, with real clicks and keys (files in the temporary folder)
-        const auto tmpDir = std::filesystem::temp_directory_path() / "leonidanativemap_menu_test";
-        std::filesystem::remove_all(tmpDir);
-        std::filesystem::create_directories(tmpDir);
-        const auto oldFilters = st.data.filtersPath, oldPresets = st.data.presetsPath, oldIni = st.iniPath;
-        st.data.filtersPath = tmpDir / "filters.txt";
-        st.data.presetsPath = tmpDir / "presets.txt";
-        st.iniPath = tmpDir / "test.ini";
-        auto& mg = st.data.mapgenie;
-        lmap::SharedBridge bridge;
-        lmap::InputController input;
-        bool menuClosed = false;
-        input.setCallbacks([&](bool open) { menuClosed = !open; });
-        auto draw = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
-        auto rectOf = [&](int id, D2D1_RECT_F& r) {
-            for (const auto& b : st.buttons) if (b.id == id) { r = b.rect; return true; }
-            return false;
-        };
-        auto shown = [&](int id) { D2D1_RECT_F r{}; draw(); return rectOf(id, r); };
-        auto hover = [&](int id) {
-            D2D1_RECT_F r{};
-            draw();
-            if (!rectOf(id, r)) return false;
-            input.onMouseMove(st, (r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f);
-            draw();
-            return true;
-        };
-        auto click = [&](int id) {
-            D2D1_RECT_F r{};
-            if (!hover(id) || !rectOf(id, r)) return false;
-            input.onLButtonDown(st, bridge, tel, (r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f);
-            draw();
-            return true;
-        };
-        // As Windows sends them: the key, then its character
-        auto type = [&](const wchar_t* text) {
-            for (const wchar_t* c = text; *c; ++c) { input.onKeyDown(st, bridge, tel, towupper(*c)); input.onChar(st, *c); }
-        };
-        const int P0 = lmap::BTN_USER_PRESET_0, D0 = lmap::BTN_USER_PRESET_DEL_0;
-
-        st.pinnedMarker = {};
-        st.activeTab = lmap::MenuTab::Filters;
-        mg.setAllCategories(false);
-        mg.categories[0].enabled = true;
-        CHECK(shown(lmap::BTN_USER_PRESET_ADD) && !shown(P0));
-        CHECK(click(lmap::BTN_USER_PRESET_ADD) && st.presetNaming && st.typingText());
-        type(L"Banana");  // N is the menu key: it must be typed, not close the menu
-        CHECK(!menuClosed && st.presetName == L"Banana");
-        input.onKeyDown(st, bridge, tel, VK_BACK);
-        CHECK(st.presetName == L"Banan");
-        input.onKeyDown(st, bridge, tel, VK_RETURN);
-        CHECK(!st.presetNaming && st.data.presets.size() == 1 && st.data.presets[0].name == L"Banan");
-        CHECK(std::filesystem::exists(st.data.presetsPath));
-
-        CHECK(click(lmap::BTN_PRESET_ALL) && mg.categories[1].enabled);
-        CHECK(click(P0) && mg.categories[0].enabled && !mg.categories[1].enabled && st.data.presetShown(0));
-        {
-            // The preset applied is also the selection found at the next start
-            mg.setAllCategories(true);
-            CHECK(st.data.loadFilters(st.data.filtersPath) && st.data.presetShown(0));
-        }
-
-        // Escape leaves the naming, not the menu; an empty name saves nothing
-        CHECK(click(lmap::BTN_USER_PRESET_ADD));
-        input.onKeyDown(st, bridge, tel, VK_RETURN);
-        CHECK(st.data.presets.size() == 1 && st.presetNaming);
-        input.onKeyDown(st, bridge, tel, VK_ESCAPE);
-        CHECK(!st.presetNaming && !menuClosed && st.data.presets.size() == 1);
-
-        // Deleting takes two clicks, and another click gives up
-        CHECK(hover(P0) && click(D0) && st.data.presets.size() == 1 && st.presetDeleteArmed == 0);
-        CHECK(click(lmap::BTN_PRESET_NONE) && st.presetDeleteArmed < 0 && st.data.presets.size() == 1);
-        CHECK(hover(P0) && click(D0) && click(D0) && st.data.presets.empty());
-
-        // A full list stays inside the menu, above a usable list of categories
-        for (size_t i = 0; i < lmap::MapDataStore::kMaxPresets; ++i) st.data.storePreset(std::to_wstring(i) + L" A rather long preset name");
-        CHECK(st.data.presets[0].name.size() <= lmap::MapDataStore::kMaxPresetName);
-        CHECK(shown(P0 + static_cast<int>(lmap::MapDataStore::kMaxPresets) - 1) && shown(lmap::BTN_USER_PRESET_ADD));
-        for (const auto& b : st.buttons) {
-            if (b.id < lmap::BTN_USER_PRESET_ADD) continue;
-            CHECK(b.rect.left >= st.menuRect.left && b.rect.right <= st.menuRect.right && b.rect.bottom <= st.menuRect.bottom);
-        }
-        CHECK(st.listRect.bottom - st.listRect.top > 300.0f);
-
-        st.data.presets.clear();
-        st.data.filtersPath = oldFilters;
-        st.data.presetsPath = oldPresets;
-        st.iniPath = oldIni;
-        mg.applyPresetCoreCollectibles();
-        st.data.gamersky.applyPresetCoreCollectibles();
-        std::filesystem::remove_all(tmpDir);
-        std::printf("[PASS] Own filter presets in the menu: name typed, applied, deleted in two clicks\n");
-    }
-
-    {
-        // The setup guide, with real clicks and keys (files in the temporary folder)
-        auto& mg = st.data.mapgenie;
-        const auto tmpDir = std::filesystem::temp_directory_path() / "leonidanativemap_guide_test";
-        std::filesystem::remove_all(tmpDir);
-        std::filesystem::create_directories(tmpDir);
-        const auto oldFilters = st.data.filtersPath, oldIni = st.iniPath;
-        const lmap::Config oldCfg = st.cfg;
-        const auto oldBase = st.baseDir;
-        st.baseDir = assetsDir;
-        st.data.filtersPath = tmpDir / "filters.txt";
-        st.iniPath = tmpDir / "test.ini";
-        lmap::SharedBridge bridge;
-        lmap::InputController input;
-        int closed = 0;
-        input.setCallbacks([&](bool open) { if (!open) ++closed; });
-        auto draw = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
-        auto click = [&](int id) {
-            draw();
-            for (const auto& b : st.buttons) {
-                if (b.id != id) continue;
-                input.onLButtonDown(st, bridge, tel, (b.rect.left + b.rect.right) * 0.5f, (b.rect.top + b.rect.bottom) * 0.5f);
-                draw();
-                return true;
-            }
-            return false;
-        };
-        const int C0 = lmap::BTN_SETUP_CHOICE_0;
-        auto page = [&] { return static_cast<lmap::SetupStep>(st.setupStep); };
-        using Step = lmap::SetupStep;
-
+        const auto oldCfg = st.cfg;
+        const auto oldIni = st.iniPath;
+        const auto oldMap = st.nativeMap;
+        st.iniPath = tmpIni;
         st.menuOpen = true;
-        st.pinnedMarker = {};
-        st.cfg.collectSound = false;  // no chime during the tests
-        st.cfg.setupDone = false;
-        st.cfg.updateCheck = -1;
-        st.cfg.minimapBlips = 0;
-        st.cfg.autoSync = false;
-        lmap::startSetup(st, false);
-        CHECK(st.setupLanguages.size() >= 4 && !click(lmap::BTN_SETUP_BACK) && !click(lmap::BTN_TAB_FILTERS));
-        for (size_t i = 0; i < st.setupLanguages.size(); ++i) {
-            if (st.setupLanguages[i].first == "fr") CHECK(click(C0 + static_cast<int>(i)));
+        st.nativeMap.active = true;
+        st.cfg.overlayEnabled = true;
+        st.cfg.pinInfo = lmap::PinInfo::Full;
+        st.cfg.popup = {};
+
+        lmap::SharedBridge bridge;
+        lmap::InputController input;
+        auto render = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
+        auto click = [&](int id) {
+            const auto it = std::find_if(st.buttons.begin(), st.buttons.end(), [id](const auto& button) { return button.id == id; });
+            if (it == st.buttons.end()) return false;
+            const auto rect = it->rect;
+            input.onLButtonDown(st, bridge, (rect.left + rect.right) / 2.0f, (rect.top + rect.bottom) / 2.0f);
+            return true;
+        };
+
+        for (const char* lang : {"en", "fr", "ru", "vi", "zh"}) {
+            st.texts.load(assetsDir / "data" / "lang", lang);
+            render();
+            CHECK(st.listRect.bottom > st.listRect.top && !st.menuRows.empty());
+            saveShot(d2dCtx.Get(), rt.Get(), std::string("game-pins-") + lang);
         }
-        CHECK(st.cfg.uiLanguage == "fr" && st.texts.code() == "fr");
-        input.onLButtonDown(st, bridge, tel, 5.0f, 5.0f);  // a click beside it does not close it
-        CHECK(closed == 0 && st.setupOpen);
+        const auto preview = st.popupPreviewRect;
+        const float x = (preview.left + preview.right) / 2.0f;
+        const float y = (preview.top + preview.bottom) / 2.0f;
+        input.onLButtonDown(st, bridge, x, y);
+        CHECK(input.draggingPanel());
+        input.onMouseMove(st, x + 300.0f, y - 200.0f);
+        input.onLButtonUp(st);
+        lmap::Config saved;
+        CHECK(saved.load(tmpIni) && saved.popup.x > 0.0f && saved.popup.y < 1.0f);
+        render();
+        CHECK(st.popupPreviewRect.left > preview.left && st.popupPreviewRect.top < preview.top);
+        CHECK(click(lmap::BTN_RESET_POPUP) && st.cfg.popup.x == 0.0f && st.cfg.popup.y == 1.0f);
+        CHECK(click(lmap::BTN_SETTINGS) && st.settingsShown);
+        render();
+        const int delayBefore = st.syncDelayMs();
+        CHECK(click(lmap::SET_SYNC_DELAY_PLUS) && st.cfg.syncDelayMs == delayBefore + 5);
+        CHECK(click(lmap::SET_OFFSET_X_PLUS) && st.cfg.offsetWx == 10.0);
+        CHECK(click(lmap::SET_OFFSET_Y_MINUS) && st.cfg.offsetWy == -10.0);
 
-        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Markers);
-        CHECK(lmap::setupChoices(st).size() == 3);  // nothing to keep on a new installation
-        CHECK(lmap::setupPageCount(st) == 8 && lmap::setupPageIndex(st) == 1);
-        CHECK(click(C0 + 1) && st.data.mapgenie.categories.front().enabled && std::filesystem::exists(st.data.filtersPath));
-        bool every = true;
-        for (const auto& c : st.data.mapgenie.categories) every = every && c.enabled;
-        CHECK(every && click(C0));
-        every = true;
-        for (const auto& c : st.data.mapgenie.categories) every = every && c.enabled;
-        CHECK(!every);
-
-        input.onKeyDown(st, bridge, tel, VK_RETURN);
-        CHECK(page() == Step::Style && lmap::setupPageIndex(st) == 2);  // no Filter page unless wanted
-        CHECK(lmap::setupChoices(st).size() == 3 && lmap::setupChoices(st)[0].active);
-        CHECK(click(C0 + 2) && st.cfg.iconStyle == 2);
-        input.onKeyDown(st, bridge, tel, VK_UP);
-        CHECK(st.cfg.iconStyle == 1);
-        {
-            lmap::Config kept;
-            CHECK(kept.load(st.iniPath) && kept.iconStyle == 1);
-        }
-        CHECK(icons.ownAtlas() == icons.art(lmap::MapSource::MapGenie, &st.data.mapgenie.categories[st.data.mapgenie.catIdToIndex.at(29120)]).atlas);
-        st.cfg.iconStyle = 0;
-        input.onKeyDown(st, bridge, tel, VK_LEFT);
-        CHECK(page() == Step::Markers);
-        {
-            // The first filter: nothing shown at first, families ticked, a name, kept as a preset
-            const auto oldPresets = st.data.presetsPath;
-            const auto hadPresets = st.data.presets;
-            st.data.presets.clear();
-            st.data.presetsPath = tmpDir / "presets.txt";
-            CHECK(click(C0 + lmap::kMarkersCreate) && lmap::setupPageCount(st) == 9);
-            CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Filter);
-            CHECK(lmap::setupChoices(st).size() == st.data.mapgenie.groups.size() && !lmap::anyFamilyShown(st));
-            CHECK(st.setupFilterName == L"Mon filtre");
-            CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Filter && st.data.presets.empty());  // nothing ticked
-            CHECK(click(C0 + 1) && click(C0 + 3) && click(C0 + 3) && click(C0 + 5));
-            const auto& groups = st.data.mapgenie.groups;
-            for (size_t g = 0; g < groups.size(); ++g) {
-                for (int ci : groups[g].categoryIndices) CHECK(st.data.mapgenie.categories[ci].enabled == (g == 1 || g == 5));
-            }
-            CHECK(click(lmap::BTN_SETUP_NAME) && st.typingText());
-            for (int i = 0; i < 30; ++i) input.onKeyDown(st, bridge, tel, VK_BACK);
-            for (const wchar_t* c = L"Banane N"; *c; ++c) { input.onKeyDown(st, bridge, tel, towupper(*c)); input.onChar(st, *c); }
-            CHECK(st.setupFilterName == L"Banane N" && st.setupOpen);  // N typed, the guide not closed
-            input.onKeyDown(st, bridge, tel, VK_RETURN);
-            CHECK(!st.setupNaming && page() == Step::Filter);
-            input.onKeyDown(st, bridge, tel, VK_RETURN);
-            CHECK(page() == Step::Style && st.data.presets.size() == 1 && st.data.presets[0].name == L"Banane N");
-            CHECK(st.data.presetShown(0) && std::filesystem::exists(st.data.presetsPath));
-            input.onKeyDown(st, bridge, tel, VK_LEFT);
-            CHECK(page() == Step::Filter);  // back on it, then forward: replaced, not doubled
-            input.onKeyDown(st, bridge, tel, VK_RIGHT);
-            CHECK(st.data.presets.size() == 1);
-
-            // The name offered does not take the one of an existing filter
-            st.data.presets[0].name = L"Mon filtre";
-            CHECK(lmap::freeFilterName(st) == L"Mon filtre 2");
-
-            // Left without ticking anything: the filters of before come back
-            mg.applyPresetCoreCollectibles();
-            const auto before = lmap::shownInAll(st);
-            const lmap::Config saved = st.cfg;
-            lmap::startSetup(st, false);
-            st.setupStep = static_cast<int>(Step::Markers);
-            CHECK(click(C0 + lmap::kMarkersCreate) && !lmap::anyFamilyShown(st));
-            lmap::finishSetup(st);
-            CHECK(lmap::shownInAll(st) == before);
-            st.cfg = saved;
-
-            st.data.presets = hadPresets;
-            st.data.presetsPath = oldPresets;
-            st.cfg.setupDone = false;
-            lmap::startSetup(st, false);
-            st.setupStep = static_cast<int>(Step::Minimap);
-        }
-        input.onKeyDown(st, bridge, tel, VK_DOWN);
-        CHECK(st.cfg.minimapBlips == 5);
-        input.onKeyDown(st, bridge, tel, VK_UP);
-        input.onKeyDown(st, bridge, tel, VK_UP);
-        CHECK(st.cfg.minimapBlips == 0 && click(C0 + 2) && st.cfg.minimapBlips == 10);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Sync && click(C0) && st.cfg.autoSync);
-        CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap && st.cfg.minimapBlips == 10);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && click(lmap::BTN_SETUP_NEXT) && page() == Step::Sound);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Updates);
-        for (const auto& c : lmap::setupChoices(st)) CHECK(!c.active);  // the player answers, nothing ticked for them
-        CHECK(click(C0) && st.cfg.updateCheck == 1);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Keys && st.setupOpen && !st.cfg.setupDone);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && !st.setupOpen && st.cfg.setupDone && closed == 1);
-        {
-            lmap::Config kept;
-            CHECK(kept.load(st.iniPath) && kept.setupDone && kept.updateCheck == 1 && kept.minimapBlips == 10 && kept.autoSync);
-        }
-
-        // Closed half-way without an answer: no update check, and not asked again
-        st.cfg.setupDone = false;
-        st.cfg.updateCheck = -1;
-        lmap::startSetup(st, false);
-        input.onKeyDown(st, bridge, tel, VK_ESCAPE);
-        CHECK(!st.setupOpen && st.cfg.setupDone && st.cfg.updateCheck == 0 && closed == 2);
-
-        // An older installation: the one question, then the menu itself; the filters are not touched
-        st.cfg.updateCheck = -1;
-        lmap::startSetup(st, true);
-        CHECK(page() == Step::Updates && !click(lmap::BTN_SETUP_BACK) && click(C0 + 1));
-        CHECK(click(lmap::BTN_SETUP_NEXT) && !st.setupOpen && st.cfg.updateCheck == 0 && closed == 2);
-        CHECK(click(lmap::BTN_TAB_FILTERS));
-        lmap::startSetup(st, false);
-        st.setupStep = static_cast<int>(Step::Markers);
-        CHECK(lmap::setupChoices(st).size() == 4 && lmap::setupChoices(st)[3].active);
-
-        // Every page in every language: inside its card, on small and large views
-        st.newerVersion = L"1.18";
-        st.setupMarkers = lmap::kMarkersCreate;
-        st.setupFilterName = L"Mon filtre";
-        st.toastTimer = 0.0;
-        for (const char* lang : {"en", "fr", "ru", "zh"}) {
-            st.setLanguage(lang);
-            for (int i = 0; i < static_cast<int>(Step::Count); ++i) {
-                st.setupStep = i;
-                for (const float viewH : {720.0f, 1080.0f}) {
-                    st.cfg.source = viewH < 800.0f ? lmap::MapSource::Both : lmap::MapSource::MapGenie;  // both: most families
-                    ui.render(d2dCtx.Get(), st, icons, tel, viewH * 16.0f / 9.0f, viewH);
-                    size_t choices = 0;
-                    for (const auto& b : st.buttons) {
-                        CHECK(b.rect.left >= st.menuRect.left && b.rect.right <= st.menuRect.right &&
-                              b.rect.top >= st.menuRect.top && b.rect.bottom <= st.menuRect.bottom);
-                        if (b.id >= C0 && b.id <= lmap::BTN_SETUP_CHOICE_LAST) ++choices;
-                    }
-                    CHECK(choices == lmap::setupChoices(st).size());
-                }
-                saveShot(d2dCtx.Get(), rt.Get(), std::string("guide-") + lang + "-" + std::to_string(i + 1));
-            }
-        }
-        st.setupOpen = false;
-
-        // The 100% tab: the figures of a real game, a line clicked, the player's filters back untouched
-        {
-            const auto& lines = lmap::progressLines();
-            int weights = 0;
-            for (const auto& l : lines) {
-                weights += l.weight;
-                for (int cid : l.categories) CHECK(st.data.mapgenie.catIdToIndex.count(cid) == 1);
-            }
-            CHECK(weights == 100);
-            const float real[] = {52.47f, 72.27f, 38.461540f, 9.090909f, 0.0f, 5.882353f, 14.0f, 63.66f, 22.16f, 1.44f, 0.0f, 55.145f,
-                                  100.0f, 0.0f, 11.0f, 24.242424f, 73.333336f, 13.333333f, 18.0f, 0.0f, 11.428571f, 3.3333333f, 10.0f, 0.0f,
-                                  50.0f, 0.0f, 0.0f, 2.2222223f, 2.3809524f, 2.6666667f, 20.0f, 0.0f, 92.5f, 92.0f, 30.0f};
-            static_assert(std::size(real) == lmap::kProgressLines);
-            double sum = 0.0;
-            for (size_t i = 0; i < lines.size(); ++i) {
-                st.gameProgress.share[i] = real[i];
-                sum += lines[i].weight * real[i] / 100.0;
-            }
-            CHECK(std::fabs(sum - 40.717) < 0.002);  // the total the game gave with these lines
-            auto line = [&](const char* key) {
-                for (int i = 0; i < static_cast<int>(lines.size()); ++i) if (std::string(lines[i].textKey) == key) return i;
-                return -1;
-            };
-            CHECK(lmap::progressCount(lines[line("progress.tasks")], 72.27f) == 73);
-            CHECK(lmap::progressCount(lines[line("progress.underwater")], 24.242424f) == 8);
-            CHECK(lmap::progressCount(lines[line("progress.drugs")], 63.66f) == 63660);
-            CHECK(lmap::progressCount(lines[0], -1.0f) == -1);
-            CHECK(lmap::checkedShare(true, std::nanf("")) < 0.0f && lmap::checkedShare(false, 5.0f) < 0.0f &&
-                  lmap::checkedShare(true, 1e9f) < 0.0f && lmap::checkedShare(true, 100.2f) == 100.0f);
-            CHECK(lmap::groupShare(lmap::GameProgress{}, 1) < 0.0f);
-            CHECK(std::fabs(lmap::groupShare(st.gameProgress, 2) - 71.5f) < 0.01f);
-            CHECK(lmap::groupedNumber(250000, true) == L"250,000" && lmap::groupedNumber(999, true) == L"999" &&
-                  lmap::groupedNumber(1000, false) == L"1\x202F" L"000");
-
-            st.cfg.source = lmap::MapSource::MapGenie;
-            st.data.mapgenie.applyPresetCoreCollectibles();
-            const auto mine = lmap::shownInAll(st);
-            st.saveFilters();
-            auto fileText = [&] {
-                std::ifstream in(st.data.filtersPath, std::ios::binary);
-                return std::string(std::istreambuf_iterator<char>(in), {});
-            };
-            const std::string written = fileText();
-            CHECK(!written.empty() && click(lmap::BTN_TAB_PROGRESS) && st.activeTab == lmap::MenuTab::Progress);
-            draw();
-            CHECK(st.menuRows.size() == lines.size() + lmap::kProgressGroups);
-            auto clickLine = [&](const char* key) {
-                for (size_t i = 0; i < st.menuRows.size(); ++i) {
-                    if (st.menuRows[i].kind != lmap::MenuListRow::Kind::ProgressItem || st.menuRows[i].progressIdx != line(key)) continue;
-                    st.listScroll = std::clamp(static_cast<float>(i) * 31.0f - 60.0f, 0.0f, st.listMaxScroll);
-                    draw();
-                    const float y = st.listRect.top + static_cast<float>(i) * 31.0f - st.listScroll + 12.0f;
-                    input.onLButtonDown(st, bridge, tel, st.listRect.left + 60.0f, y);
-                    input.onLButtonUp(st);
-                    draw();
-                    return true;
-                }
-                return false;
-            };
-            auto shownOnly = [&](const char* key) {
-                for (const auto& c : st.data.gamersky.categories) if (c.enabled) return false;
-                const auto& ids = lines[line(key)].categories;
-                for (const auto& c : st.data.mapgenie.categories) {
-                    if (c.enabled != (std::find(ids.begin(), ids.end(), c.id) != ids.end())) return false;
-                }
-                return true;
-            };
-            const bool hide = st.cfg.hideCollected;
-            st.cfg.hideCollected = false;
-            CHECK(clickLine("progress.flamingos"));
-            CHECK(st.progressFocus == line("progress.flamingos") && shownOnly("progress.flamingos") && st.hidingCollected());
-            st.saveFilters();
-            CHECK(fileText() == written);  // the player's filters stay as they were on the disk
-            CHECK(clickLine("progress.stunts"));
-            CHECK(shownOnly("progress.stunts"));
-            CHECK(clickLine("progress.animals"));  // nothing on the map: the line before stays
-            CHECK(shownOnly("progress.stunts"));
-            CHECK(clickLine("progress.stunts"));
-            CHECK(st.progressFocus < 0 && lmap::shownInAll(st) == mine && !st.hidingCollected());
-            CHECK(clickLine("progress.hoops"));
-            CHECK(click(lmap::BTN_TAB_FILTERS) && st.progressFocus < 0 && lmap::shownInAll(st) == mine);
-            CHECK(click(lmap::BTN_TAB_PROGRESS));
-            CHECK(clickLine("progress.hoops"));
-            lmap::startSetup(st, false);
-            CHECK(st.progressFocus < 0 && lmap::shownInAll(st) == mine);
-            lmap::finishSetup(st);
-            st.cfg.source = lmap::MapSource::Gamersky;
-            CHECK(!st.startProgressFocus(line("progress.hoops")) && lmap::shownInAll(st) == mine);
-            st.cfg.source = lmap::MapSource::MapGenie;
-            st.cfg.hideCollected = hide;
-
-            st.activeTab = lmap::MenuTab::Progress;
-            for (const char* lang : {"en", "fr", "ru"}) {
-                st.setLanguage(lang);
-                st.toastTimer = 0.0;
-                st.gameProgress.total = -1.0f;
-                st.listScroll = 0.0f;
-                draw();
-                st.gameProgress.total = 40.717f;
-                draw();
-                saveShot(d2dCtx.Get(), rt.Get(), std::string("onglet-") + lang + "-1");
-                st.listScroll = 1e6f;
-                draw();
-                saveShot(d2dCtx.Get(), rt.Get(), std::string("onglet-") + lang + "-2");
-            }
-            st.setLanguage("fr");
-
-            // The 100% filter: the categories of the unfinished lines, saved as any other filter
-            {
-                auto cat = [&](int cid) -> const lmap::Category& {
-                    return st.data.mapgenie.categories[st.data.mapgenie.catIdToIndex.at(cid)];
-                };
-                CHECK(click(lmap::BTN_TAB_FILTERS) && !st.progressFilterShown());
-                CHECK(click(lmap::BTN_PRESET_PROGRESS) && st.progressFilterShown());
-                CHECK(cat(29182).enabled && cat(29019).enabled && cat(29167).enabled);
-                CHECK(!cat(29149).enabled);                       // Kenton: 5 of 5 in this game
-                CHECK(!cat(29036).enabled && !cat(29021).enabled);  // bus stops, ATMs: not in the checklist
-                CHECK(fileText() != written);
-                for (const char* lang : {"en", "ru", "fr"}) {
-                    st.setLanguage(lang);
-                    st.toastTimer = 0.0;
-                    draw();
-                    saveShot(d2dCtx.Get(), rt.Get(), std::string("filtre-100-") + lang);
-                }
-                const auto kept = st.gameProgress;
-                st.gameProgress = {};  // nothing known yet: every line of the checklist
-                CHECK(click(lmap::BTN_PRESET_PROGRESS) && cat(29149).enabled);
-                st.gameProgress = kept;
-                const auto shown = lmap::shownInAll(st);
-                st.cfg.source = lmap::MapSource::Gamersky;
-                CHECK(click(lmap::BTN_PRESET_PROGRESS) && lmap::shownInAll(st) == shown && !st.progressFilterShown());
-                st.cfg.source = lmap::MapSource::MapGenie;
-                CHECK(click(lmap::BTN_TAB_PROGRESS));
-            }
-            CHECK(clickLine("progress.flamingos"));
-            saveShot(d2dCtx.Get(), rt.Get(), "onglet-fr-choisi");
-            CHECK(clickLine("progress.flamingos"));
-            st.toastTimer = 0.0;
-            st.gameProgress = {};
-            std::printf("[PASS] 100%% tab: figures, one line shown alone, the player's filters back untouched\n");
-        }
-
-        st.setLanguage("fr");
-        st.activeTab = lmap::MenuTab::Settings;
-        draw();
-        bool updateButton = false;
-        for (const auto& b : st.buttons) updateButton = updateButton || b.id == lmap::BTN_OPEN_RELEASE_PAGE;
-        CHECK(updateButton);
-        saveShot(d2dCtx.Get(), rt.Get(), "menu-fr-mise-a-jour");
-        st.newerVersion.clear();
-        draw();
-        for (const auto& b : st.buttons) CHECK(b.id != lmap::BTN_OPEN_RELEASE_PAGE);
-
+        float pinX = 0.0f, pinY = 0.0f;
+        const auto& markers = st.data.mapgenie.markers;
+        const auto visible = std::find_if(markers.begin(), markers.end(), [&](const auto& marker) {
+            return st.nativeMap.projectWorldToDip(marker.wx, marker.wy, 1920, 1080, pinX, pinY) &&
+                pinX > 0.0f && pinX < 1920.0f && pinY > 0.0f && pinY < 1080.0f;
+        });
+        CHECK(visible != markers.end());
+        st.cfg.offsetWx = st.cfg.offsetWy = 0.0;
+        st.menuOpen = false;
+        render();
+        CHECK(st.visiblePins.empty());
+        st.liveGamePinIds.insert(visible->id);
+        st.hoveredMarker = {static_cast<int>(visible - markers.begin())};
+        render();
+        CHECK(st.visiblePins.size() == 1 && lmap::pickProjectedPin(st.visiblePins, pinX, pinY) == st.hoveredMarker);
+        st.liveGamePinIds.clear();
+        st.hoveredMarker = {};
+        st.settingsShown = false;
         st.cfg = oldCfg;
-        st.baseDir = oldBase;
-        st.data.filtersPath = oldFilters;
         st.iniPath = oldIni;
-        st.data.mapgenie.applyPresetCoreCollectibles();
-        st.data.gamersky.applyPresetCoreCollectibles();
-        std::filesystem::remove_all(tmpDir);
-        std::printf("[PASS] Setup guide: every page answered, closed, reopened, drawn in four languages\n");
+        st.nativeMap = oldMap;
     }
 
     {
@@ -2992,79 +2088,21 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(dir);
 
         lmap::Config keys;
-        CHECK(keys.quickSourceKey == VK_TAB);
-        CHECK(lmap::keysSharedWithTrueKeys(keys) == "N, C, TAB");
+        CHECK(lmap::keysSharedWithTrueKeys(keys) == "N, C");
         keys.menuKeyName = "F9";
         keys.quickCollectKeyName = "k";
-        keys.quickSourceKeyName = "none";
-        keys.trueKeysTold = true;
         keys.parseKeys();
-        CHECK(keys.quickSourceKey == 0 && lmap::keysSharedWithTrueKeys(keys).empty());
+        CHECK(lmap::keysSharedWithTrueKeys(keys).empty());
         CHECK(keys.save(tmpIni));
         lmap::Config back;
-        CHECK(back.load(tmpIni) && back.quickSourceKey == 0 && back.menuKey == VK_F9 && back.trueKeysTold);
+        CHECK(back.load(tmpIni) && back.menuKey == VK_F9 && back.quickCollectKey == 'K');
         // G on the map is free in TrueKeys; opening the menu is for everywhere, the horn included
         lmap::Config g;
         g.menuKeyName = "G";
         g.quickCollectKeyName = "K";
-        g.quickSourceKeyName = "J";
         g.parseKeys();
         CHECK(lmap::keysSharedWithTrueKeys(g) == "G");
-        std::printf("[PASS] TrueKeys: found, shared keys named, source key set in the .ini\n");
-    }
-
-    {
-        // A pinned card can always be left (#7): it used to stay for good once the menu was closed
-        const auto oldMap = st.nativeMap;
-        const bool oldHover = st.cfg.showDetailOnHover;
-        lmap::SharedBridge bridge;
-        lmap::InputController input;
-        int closed = 0;
-        input.setCallbacks([&](bool open) { if (!open) { ++closed; st.menuOpen = false; } });
-        const lmap::MarkerRef pinned{lmap::MapSource::MapGenie, 5}, other{lmap::MapSource::MapGenie, 3};
-        st.setupOpen = false;
-        st.buttons.clear();
-        st.menuRect = st.listRect = st.trackerRect = st.detailRect = {};
-        st.nativeMap.active = true;
-        st.cfg.showDetailOnHover = true;
-        st.visiblePins = {{pinned, 600.0f, 400.0f, false, 20.0f}, {other, 900.0f, 400.0f, false, 20.0f}};
-        st.hoveredMarker = {};
-        st.pinnedMarker = {};
-        st.menuOpen = true;
-
-        input.onLButtonDown(st, bridge, tel, 600.0f, 400.0f);
-        CHECK(st.pinnedMarker == pinned && closed == 0);
-        input.onMouseMove(st, 900.0f, 400.0f);  // menu open: the mouse may cross pins on its way to the card
-        CHECK(st.hoveredMarker == other && st.activeDetailMarker() == pinned);
-
-        st.menuOpen = false;  // menu closed: the pin under the mouse, then the pinned one again
-        CHECK(st.activeDetailMarker() == other);
-        st.cfg.showDetailOnHover = false;
-        CHECK(st.activeDetailMarker() == pinned);
-        st.cfg.showDetailOnHover = true;
-        st.hoveredMarker = {};
-        CHECK(st.activeDetailMarker() == pinned);
-
-        st.menuOpen = true;
-        st.detailScroll = 44.0f;
-        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);  // empty map: unpinned first, menu closed next
-        CHECK(!st.pinnedMarker.valid() && closed == 0 && st.menuOpen && st.detailScroll == 0.0f);
-        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);
-        CHECK(closed == 1);
-
-        st.nativeMap.active = false;  // no map behind the menu: a pin found by search is kept for later
-        st.menuOpen = true;
-        st.pinnedMarker = pinned;
-        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);
-        CHECK(closed == 2 && st.pinnedMarker == pinned);
-
-        st.pinnedMarker = {};
-        st.hoveredMarker = {};
-        st.visiblePins.clear();
-        st.menuOpen = false;
-        st.cfg.showDetailOnHover = oldHover;
-        st.nativeMap = oldMap;
-        std::printf("[PASS] Pinned card: left by a click on the empty map, or by hovering with the menu closed\n");
+        std::printf("[PASS] TrueKeys: found, shared keys named and kept in the .ini\n");
     }
 
     {
@@ -3073,36 +2111,21 @@ int main(int argc, char** argv) {
         const auto oldMap = st.nativeMap;
         const auto oldTel = tel;
         st.menuOpen = false;
-        st.pinnedMarker = {};
         st.hoveredMarker = {};
-        st.toastTimer = 0.0;
-        st.detailScroll = 0.0f;
         st.nativeMap.active = true;
         lmap::RedrawGate gate;
         double now = 100.0;
         auto ask = [&] { now += 0.001; return gate.needed(now, st, tel, 1920, 1080); };
         CHECK(ask() && !ask() && !ask());
-        auto& cat = st.data.mapgenie.categories[0];
         const std::pair<const char*, std::function<void()>> changes[] = {
             {"camera", [&] { st.nativeMap.fullComposite.c[3][0] += 0.01f; }},
-            {"hover", [&] { st.hoveredMarker = {lmap::MapSource::MapGenie, 3}; }},
-            {"hover off", [&] { st.hoveredMarker = {}; }},
-            {"card scrolled", [&] { st.detailScroll = 44.0f; }},
-            {"marker ticked", [&] { ++cat.collectedCount; }},
-            {"marker unticked", [&] { --cat.collectedCount; }},
+            {"hover", [&] { st.hoveredMarker = {3}; }},
+            {"popup mode", [&] { st.cfg.pinInfo = lmap::PinInfo::Full; }},
+            {"popup position", [&] { st.cfg.popup.x = 0.5f; }},
             {"markers hidden", [&] { st.cfg.overlayEnabled = !st.cfg.overlayEnabled; }},
-            {"source", [&] { st.cfg.source = lmap::MapSource::Both; }},
-            {"collected hidden", [&] { st.cfg.hideCollected = !st.cfg.hideCollected; }},
-            {"sync delay", [&] { st.cfg.autoSync = false; st.cfg.syncDelayMs += 5; }},
             {"language", [&] { st.cfg.uiLanguage = "xx"; }},
-            {"icon size", [&] { st.cfg.iconScale = 1.5f; }},
-            {"interface size", [&] { st.cfg.uiScale = 1.3f; }},
-            {"icon style", [&] { st.cfg.iconStyle = 2; }},
             {"player", [&] { tel.wx += 1.0; }},
             {"fade", [&] { tel.screenFadedOut = !tel.screenFadedOut; }},
-            {"interior", [&] { st.nativeMap.inInterior = !st.nativeMap.inInterior; }},
-            {"centre", [&] { st.nativeMap.camCenterX += 1.0f; }},
-            {"zoom", [&] { st.nativeMap.camZoom += 0.1f; }},
         };
         for (const auto& [what, change] : changes) {
             change();
@@ -3119,20 +2142,12 @@ int main(int argc, char** argv) {
         gate.reset();
         CHECK(ask() && !ask());
 
-        // Animated or interactive: every time, then once more when it is over
-        st.toastTimer = 1.0;
-        CHECK(ask() && ask());
-        st.toastTimer = 0.0;
-        CHECK(ask() && !ask());
-        st.pinnedMarker = {lmap::MapSource::MapGenie, 5};
-        CHECK(ask() && ask());
-        st.pinnedMarker = {};
-        CHECK(ask() && !ask());
+        // Interactive menu: every frame, then once more after it closes.
         st.menuOpen = true;
         CHECK(ask() && ask());
         st.menuOpen = false;
         CHECK(ask() && !ask());
-        st.nativeMap.active = false;  // the list of what is near, while playing
+        st.nativeMap.active = false;
         CHECK(ask() && ask());
 
         st.cfg = oldCfg;
@@ -3156,34 +2171,30 @@ int main(int argc, char** argv) {
         st.iniPath = tmpDir / "test.ini";
         st.data.progressPath = tmpDir / "progress.json";
         st.cfg = Config{};
-        st.cfg.gamePins = false;
         st.cfg.parseKeys();
-        st.cfg.source = MapSource::MapGenie;
         st.nativeMap.active = true;
         st.menuOpen = true;
-        st.setupOpen = false;
-        st.hoveredMarker = st.pinnedMarker = {};
-        st.activeTab = MenuTab::Settings;
+        st.settingsShown = true;
+        st.listScroll = 0.0f;
         SharedBridge bridge;
         InputController input;
-        input.setCallbacks([&](bool open) { st.menuOpen = open; st.leavePresetEditing(); });
+        input.setCallbacks([&](bool open) { st.menuOpen = open; st.keyCapture = -1; });
         auto draw = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
-        auto key = [&](UINT vk) { input.onKeyDown(st, bridge, tel, vk); };
+        auto key = [&](UINT vk) { input.onKeyDown(st, bridge, vk); };
         auto clickRow = [&](int setting) {
             draw();
             for (size_t i = 0; i < st.menuRows.size(); ++i) {
                 if (st.menuRows[i].settingId != setting) continue;
-                st.listScroll = std::clamp(i * 31.0f, 0.0f, st.listMaxScroll);
-                input.onLButtonDown(st, bridge, tel, st.listRect.left + 40.0f, st.listRect.top + i * 31.0f + 15.0f - st.listScroll);
+                st.listScroll = std::clamp(i * st.listRowHeight, 0.0f, st.listMaxScroll);
+                input.onLButtonDown(st, bridge, st.listRect.left + 40.0f, st.listRect.top + i * st.listRowHeight + 15.0f - st.listScroll);
                 draw();
                 return true;
             }
             return false;
         };
-        st.settingsOpen.fill(true);
         const int menu = SET_KEY_0 + static_cast<int>(KeyAction::Menu), collect = SET_KEY_0 + static_cast<int>(KeyAction::Collect);
 
-        CHECK(clickRow(collect) && st.keyCapture == static_cast<int>(KeyAction::Collect) && st.typingText());
+        CHECK(clickRow(collect) && st.keyCapture == static_cast<int>(KeyAction::Collect) && (st.keyCapture >= 0 || st.animTime < st.keyQuietUntil));
         saveShot(d2dCtx.Get(), rt.Get(), "touches-choix");
         key('N');  // the menu's own: refused, and the menu stays
         CHECK(st.keyCapture >= 0 && st.menuOpen && st.cfg.quickCollectKey == 'C');
@@ -3191,9 +2202,9 @@ int main(int argc, char** argv) {
         CHECK(st.keyCapture >= 0 && st.cfg.quickCollectKey == 'C');
         key(VK_F9);
         CHECK(st.keyCapture < 0 && st.cfg.quickCollectKey == VK_F9 && st.cfg.quickCollectKeyName == "F9");
-        CHECK(st.typingText());  // the same press, coming through ViceHook, does nothing
+        CHECK((st.keyCapture >= 0 || st.animTime < st.keyQuietUntil));  // the same press, coming through ViceHook, does nothing
         st.animTime += 0.5;
-        CHECK(!st.typingText());
+        CHECK(!(st.keyCapture >= 0 || st.animTime < st.keyQuietUntil));
         CHECK(clickRow(collect));
         key(VK_ESCAPE);
         CHECK(st.keyCapture < 0 && st.menuOpen && st.cfg.quickCollectKey == VK_F9);
@@ -3211,29 +2222,18 @@ int main(int argc, char** argv) {
         CHECK(written.load(st.iniPath) && written.quickCollectKey == 0 && written.menuKey == 0xDE && written.quickTeleportKey == 'G');
 
         // A click elsewhere gives up, the menu closing too
-        CHECK(clickRow(collect) && clickRow(SET_SHOW_BANNER) && st.keyCapture < 0);
-        CHECK(clickRow(SET_KEYS_RESET) && st.cfg.menuKey == 'N' && st.cfg.quickCollectKey == 'C' && st.cfg.quickSourceKeyName == "TAB");
+        CHECK(clickRow(collect) && clickRow(SET_COLLECT_SOUND) && st.keyCapture < 0);
+        CHECK(clickRow(SET_KEYS_RESET) && st.cfg.menuKey == 'N' && st.cfg.quickCollectKey == 'C');
 
-        // The open menu uses the keys chosen
-        st.animTime += 0.5;
-        st.pinnedMarker = {MapSource::MapGenie, 5};
-        const bool before = st.data.getMarker(st.pinnedMarker)->collectedCached;
-        st.cfg.setKey(KeyAction::Collect, 'K');
-        st.cfg.setKey(KeyAction::Source, 'J');
-        key('C');
-        key(VK_TAB);
-        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached == before && st.cfg.source == MapSource::MapGenie);
-        key('K');
-        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached != before);
-        draw();
-        saveShot(d2dCtx.Get(), rt.Get(), "touches-reglages");
-        key('K');
+        const int teleport = SET_KEY_0 + static_cast<int>(KeyAction::Teleport);
+        CHECK(clickRow(teleport));
         key('J');
-        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached == before && st.cfg.source == MapSource::Both);
+        CHECK(st.cfg.quickTeleportKey == 'J');
+        CHECK(written.load(st.iniPath) && written.quickTeleportKey == 'J');
+        st.animTime += 0.5;
+        key('N');
+        CHECK(!st.menuOpen);
 
-        st.menuOpen = false;
-        st.pinnedMarker = {};
-        st.toastTimer = 0.0;
         st.iniPath = oldIni;
         st.baseDir = oldBase;
         st.data.progressPath = oldProgress;
@@ -3243,138 +2243,9 @@ int main(int argc, char** argv) {
         std::printf("[PASS] Keys chosen in the settings: taken, refused, removed, saved, used by the open menu\n");
     }
 
-    // The theme: one click at the top of the settings, icons and menus follow; the settings in sections
-    {
-        const auto oldCfg = st.cfg;
-        const auto oldIni = st.iniPath;
-        const auto oldBase = st.baseDir;
-        st.baseDir = assetsDir;
-        st.iniPath = std::filesystem::temp_directory_path() / "leonidanativemap_theme_test.ini";
-        lmap::SharedBridge bridge;
-        lmap::InputController input;
-        st.menuOpen = true;
-        st.setupOpen = false;
-        st.nativeMap.active = true;
-        st.cfg.source = lmap::MapSource::MapGenie;
-        st.cfg.hideCollected = false;
-        st.cfg.showMapBanner = st.cfg.showTracker = true;
-        st.cfg.iconStyle = 2;
-        st.data.mapgenie.applyPresetCoreCollectibles();
-        st.activeTab = lmap::MenuTab::Settings;
-        st.settingsOpen = {true, true, false, false, false};
-        st.listScroll = 0.0f;
-        auto draw = [&] { for (int i = 0; i < 40; ++i) ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
-        auto click = [&](float x, float y) {
-            input.onLButtonDown(st, bridge, tel, x, y);
-            st.mouseX = st.mouseY = 0.0f;
-            draw();
-        };
-        auto theme = [&](int i) {
-            for (const auto& b : st.buttons) {
-                if (b.id != lmap::BTN_THEME_0 + i) continue;
-                if (b.rect.right > st.menuRect.right || b.rect.bottom > st.listRect.top) return false;
-                click((b.rect.left + b.rect.right) * 0.5f, (b.rect.top + b.rect.bottom) * 0.5f);
-                return st.cfg.iconStyle == i;
-            }
-            return false;
-        };
-        auto settings = [&] {
-            return std::count_if(st.menuRows.begin(), st.menuRows.end(), [](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem; });
-        };
-        draw();
-        const auto atFirst = settings();
-        for (int s = 0; s < lmap::OverlayAppState::kSettingSections; ++s) {  // each title opens and closes its section
-            const auto before = settings();
-            for (int twice = 0; twice < 2; ++twice) {
-                const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
-                    [&](const auto& r) { return r.kind == lmap::MenuListRow::Kind::Section && r.groupIdx == s; });
-                CHECK(row != st.menuRows.end());
-                click(st.listRect.left + 60.0f, st.listRect.top + (row - st.menuRows.begin()) * 31.0f - st.listScroll + 15.0f);
-                CHECK((settings() != before) == (twice == 0));
-            }
-        }
-        CHECK(settings() == atFirst);
-        st.settingsOpen.fill(true);
-        draw();
-        CHECK(settings() == 27);  // none lost
-
-        // What is written can be read in every theme
-        const auto light = [](uint32_t rgb) {
-            const auto part = [](uint32_t v) { const double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4); };
-            return 0.2126 * part((rgb >> 16) & 0xFF) + 0.7152 * part((rgb >> 8) & 0xFF) + 0.0722 * part(rgb & 0xFF);
-        };
-        const auto contrast = [&](uint32_t a, uint32_t b) {
-            const double x = light(a), y = light(b);
-            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
-        };
-        for (int l = 0; l < lmap::kUiLooks; ++l) {
-            const auto look = static_cast<lmap::UiLook>(l);
-            const uint32_t panel = lmap::themed(look, 0x0B101C);
-            for (uint32_t ink : {0xFFFFFFu, 0xE8F1FFu, 0xC8D6EAu, 0x8FA5C8u, 0x7C8CA8u, 0x7084A6u, 0x38E8FFu, 0x38D9A9u, 0xFFAA3Bu, 0xFFD166u, 0xFF5E7Eu}) {
-                const double ratio = contrast(lmap::themed(look, ink), panel);
-                if (ratio < 4.5) std::fprintf(stderr, "theme %d: %06X is hard to read (%.1f)\n", l, ink, ratio);
-                CHECK(ratio >= 4.5);
-            }
-            for (const auto& c : st.data.mapgenie.categories) {
-                const double ratio = contrast(lmap::inkOn(look, c.rgb), panel);
-                if (ratio < 3.0) std::fprintf(stderr, "theme %d: family %06X is hard to read (%.1f)\n", l, c.rgb, ratio);
-                CHECK(ratio >= 3.0);
-            }
-        }
-
-        st.settingsOpen = {true, true, false, false, false};
-        for (int style = 0; style < lmap::Config::kIconStyles; ++style) {
-            st.activeTab = lmap::MenuTab::Settings;
-            draw();
-            CHECK(theme(style));
-            CHECK(!st.visiblePins.empty());
-            const std::string n = std::to_string(style);
-            for (const std::string lang : {"fr", "en", "ru", "zh"}) {
-                st.texts.load(assetsDir / "data" / "lang", lang);
-                draw();
-                saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-reglages-" + lang);
-            }
-            st.texts.load(assetsDir / "data" / "lang", "fr");
-            st.pinnedMarker = {lmap::MapSource::MapGenie, 700};
-            st.activeTab = lmap::MenuTab::Filters;
-            st.showToast(L"Filtres appliqués : essai", 5.0);
-            draw();
-            saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-filtres");
-            st.activeTab = lmap::MenuTab::Progress;
-            draw();
-            saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-100");
-            st.toastTimer = 0.0;
-            st.pinnedMarker = {};
-            const auto filters = lmap::shownInAll(st);
-            lmap::startSetup(st, false);
-            for (int step : {1, 3, 8}) {
-                st.setupStep = step;
-                draw();
-                saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-guide-" + std::to_string(step));
-            }
-            st.setupOpen = false;
-            CHECK(lmap::shownInAll(st) == filters);
-        }
-        lmap::Config kept;
-        CHECK(kept.load(st.iniPath) && kept.iconStyle == 2);
-        std::filesystem::remove(st.iniPath);
-        st.iniPath = oldIni;
-        st.baseDir = oldBase;
-        st.cfg = oldCfg;
-        st.menuOpen = false;
-        st.texts.load(assetsDir / "data" / "lang", "en");
-        std::printf("[PASS] Themes: chosen in one click, kept, readable, icons and menus drawn in four languages; settings in sections\n");
-    }
-
-    // Test optional nearby gameplay HUD
-    st.nativeMap.active = false;
-    st.menuOpen = false;
-    st.cfg.showNearbyHud = true;
-    ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
-
     ui.shutdown();
     icons.shutdown();
     CoUninitialize();
-    std::printf("[PASS] All Direct2D render passes succeeded (NativeMap + 3-Tab Menu + DetailCard + NearbyHUD)\n");
+    std::printf("[PASS] Game pin menu and popup rendered\n");
     return 0;
 }

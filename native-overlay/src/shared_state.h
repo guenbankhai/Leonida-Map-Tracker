@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -10,7 +11,7 @@
 #include <utility>
 #include <vector>
 #include "blip_probe.h"
-#include "game_progress.h"
+#include "config.h"
 #include "game_sync.h"
 #include "teleport_plan.h"
 
@@ -56,11 +57,9 @@ struct TeleportRequest {
     bool pending = false;
     double wx = 0.0;
     double wy = 0.0;
-    std::string label;
     // Texts of the player's language (UTF-8), chosen by the overlay thread for the script thread
     std::string notReadyText;
     std::string failedText;  // no ground found, the player is back where they were
-    std::string doneFormat;  // "%s (%.0f, %.0f, Z=%.1f)" conversions, as the English one
 };
 
 struct SharedBridge {
@@ -97,12 +96,24 @@ struct SharedBridge {
     std::atomic<bool> menuOpen{false};
     std::atomic<bool> nativeMapOpen{false};
     std::atomic<uint64_t> nativeMapCloses{0};
-    std::atomic<bool> typingText{false};  // a text field of the menu has the keyboard: no hotkeys
+    std::atomic<bool> bindingKey{false};
+    std::array<std::atomic<UINT>, kKeyActions> hotkeys{};
+
+    void publishHotkeys(const Config& cfg) {
+        for (int i = 0; i < kKeyActions; ++i) {
+            hotkeys[i].store(cfg.key(static_cast<KeyAction>(i)), std::memory_order_relaxed);
+        }
+    }
+
+    UINT hotkey(KeyAction action) const {
+        return hotkeys[static_cast<int>(action)].load(std::memory_order_relaxed);
+    }
+
+
     std::atomic<bool> toggleMenuRequested{false};
     std::atomic<bool> toggleOverlayRequested{false};
     std::atomic<bool> quickCollectRequested{false};
     std::atomic<UINT> quickTeleportRequested{0};
-    std::atomic<bool> quickSourceRequested{false};
     std::atomic<int>  syncDelayNudge{0};  // +/- steps from '[' and ']' hotkeys
     std::atomic<bool> shutdownRequested{false};
 
@@ -139,7 +150,7 @@ struct SharedBridge {
     }
 
     // The overlay thread publishes the marker targets, the script thread keeps their game blips.
-    struct MinimapTarget {
+    struct GamePinTarget {
         uint64_t id = 0;
         double wx = 0.0;
         double wy = 0.0;
@@ -147,7 +158,6 @@ struct SharedBridge {
         uint32_t sprite = 0;  // sprite hash, 0: the style's own icon
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
-        bool mapOnly = false; // kept off the minimap (game pins)
         int64_t mapGenieId = 0;  // marker represented by a pause-map pin
         bool dimmed = false;  // a collected game pin
         uint32_t dimStyle = 0;  // filled on the script thread after VISE accepts the look
@@ -193,25 +203,25 @@ struct SharedBridge {
         out = pinIconSprites;
         return pinIconMade;
     }
-    std::mutex minimapMtx;
-    std::vector<MinimapTarget> minimapTargets;
-    uint64_t minimapVersion = 0;
-    bool minimapDimCollected = false;
+    std::mutex gamePinsMtx;
+    std::vector<GamePinTarget> gamePinTargets;
+    uint64_t gamePinsVersion = 0;
+    bool gamePinsDimCollected = false;
 
-    void setMinimapTargets(std::vector<MinimapTarget>&& targets, bool dimCollected = false) {
-        std::lock_guard<std::mutex> lk(minimapMtx);
-        minimapTargets = std::move(targets);
-        minimapDimCollected = dimCollected;
-        ++minimapVersion;
+    void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false) {
+        std::lock_guard<std::mutex> lk(gamePinsMtx);
+        gamePinTargets = std::move(targets);
+        gamePinsDimCollected = dimCollected;
+        ++gamePinsVersion;
     }
 
     // True (and out filled) when the list changed since seenVersion.
-    bool takeMinimapTargets(uint64_t& seenVersion, std::vector<MinimapTarget>& out, bool* dimCollected = nullptr) {
-        std::lock_guard<std::mutex> lk(minimapMtx);
-        if (seenVersion == minimapVersion) return false;
-        seenVersion = minimapVersion;
-        out = minimapTargets;
-        if (dimCollected) *dimCollected = minimapDimCollected;
+    bool takeGamePinTargets(uint64_t& seenVersion, std::vector<GamePinTarget>& out, bool* dimCollected = nullptr) {
+        std::lock_guard<std::mutex> lk(gamePinsMtx);
+        if (seenVersion == gamePinsVersion) return false;
+        seenVersion = gamePinsVersion;
+        out = gamePinTargets;
+        if (dimCollected) *dimCollected = gamePinsDimCollected;
         return true;
     }
 
@@ -220,14 +230,14 @@ struct SharedBridge {
     uint64_t liveMapGenieVersion = 0;
 
     void setLiveMapGenieIds(std::unordered_set<int64_t>&& ids) {
-        std::lock_guard<std::mutex> lk(minimapMtx);
+        std::lock_guard<std::mutex> lk(gamePinsMtx);
         if (liveMapGenieIds == ids) return;
         liveMapGenieIds = std::move(ids);
         ++liveMapGenieVersion;
     }
 
     bool takeLiveMapGenieIds(uint64_t& seen, std::unordered_set<int64_t>& out) {
-        std::lock_guard<std::mutex> lk(minimapMtx);
+        std::lock_guard<std::mutex> lk(gamePinsMtx);
         if (seen == liveMapGenieVersion) return false;
         seen = liveMapGenieVersion;
         out = liveMapGenieIds;
@@ -257,18 +267,7 @@ struct SharedBridge {
     }
 
     // The game's 100% checklist, read by the script thread for the menu
-    std::mutex progressMtx;
-    GameProgress gameProgress;
 
-    void setGameProgress(const GameProgress& p) {
-        std::lock_guard<std::mutex> lk(progressMtx);
-        gameProgress = p;
-    }
-
-    GameProgress readGameProgress() {
-        std::lock_guard<std::mutex> lk(progressMtx);
-        return gameProgress;
-    }
 
     void updateTelemetry(const PlayerTelemetry& t) {
         std::lock_guard<std::mutex> lk(telemetryMtx);
@@ -286,18 +285,14 @@ struct SharedBridge {
         return telemetry;
     }
 
-    bool requestTeleport(double wx, double wy, const std::string& label,
-                         const std::string& notReadyText, const std::string& failedText,
-                         const std::string& doneFormat) {
+    bool requestTeleport(double wx, double wy, const std::string& notReadyText, const std::string& failedText) {
         std::lock_guard<std::mutex> lk(tpMtx);
         if (!tpGate.accept(GetTickCount64())) return false;
         tpReq.pending = true;
         tpReq.wx = wx;
         tpReq.wy = wy;
-        tpReq.label = label;
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;
-        tpReq.doneFormat = doneFormat;
         return true;
     }
 

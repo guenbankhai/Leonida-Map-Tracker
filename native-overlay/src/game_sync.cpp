@@ -110,25 +110,8 @@ bool gameStatOf(const GameItem& item, GameStat& out) {
     return true;
 }
 
-void MinimapIconRules::defaultLabels() {
-    m_labelFixed.clear();
-    m_labelFixed['k'] = 0;            // weapon kits: the game's text uses the kit id as key
-    m_labelFixed['*'] = 0x33E2E9FDu;  // "Pick-up"
-}
-
-uint32_t MinimapIconRules::labelFor(char kind, uint32_t itemHash) const {
-    auto it = kind != 0 ? m_labelFixed.find(kind) : m_labelFixed.end();
-    if (it == m_labelFixed.end()) it = m_labelFixed.find('*');
-    if (it == m_labelFixed.end()) return 0;
-    if (it->second != 0) return it->second;
-    if (itemHash != 0) return itemHash;
-    auto any = m_labelFixed.find('*');
-    return any != m_labelFixed.end() ? any->second : 0;
-}
-
-bool MinimapIconRules::load(const std::filesystem::path& path) {
+bool PinFallbackRules::load(const std::filesystem::path& path) {
     m_rules.clear();
-    defaultLabels();
     std::ifstream f(path);
     if (!f.is_open()) return false;
     std::string line;
@@ -136,17 +119,8 @@ bool MinimapIconRules::load(const std::filesystem::path& path) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         std::istringstream in(line);
-        if (line.rfind("label ", 0) == 0) {
-            std::string word, kind, value;
-            in >> word >> kind >> value;
-            if (kind.size() == 1 && value == "item") {
-                m_labelFixed[kind[0]] = 0;
-            } else if (kind.size() == 1 && value.rfind("0x", 0) == 0) {
-                m_labelFixed[kind[0]] = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 16));
-            }
-            continue;
-        }
-        MinimapIconRule rule;
+        if (line.starts_with("label ")) continue;  // legacy rule files
+        PinFallbackRule rule;
         if (!(in >> rule.style >> rule.sprite)) continue;
         std::getline(in >> std::ws, rule.name);
         if (rule.name.empty()) continue;
@@ -158,10 +132,9 @@ bool MinimapIconRules::load(const std::filesystem::path& path) {
     return !m_rules.empty();
 }
 
-void MinimapIconRules::loadDefaults() {
+void PinFallbackRules::loadDefaults() {
     m_rules.clear();
-    defaultLabels();
-    MinimapIconRule weapon;
+    PinFallbackRule weapon;
     weapon.name = "Unique Weapon Variant";
     weapon.style = "blip_style_pickup_weapon";
     weapon.sprite = "blip_weapon_pistol";
@@ -170,7 +143,7 @@ void MinimapIconRules::loadDefaults() {
     m_rules.push_back(weapon);
 }
 
-const MinimapIconRule* MinimapIconRules::match(const std::string& category, const std::string& group) const {
+const PinFallbackRule* PinFallbackRules::match(const std::string& category, const std::string& group) const {
     for (const auto& rule : m_rules) {
         if (rule.name == category) return &rule;
     }

@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
 """
-Syncs the Leonida interactive map data, icon atlases, and offline base tiles
-from Gamersky (Chinese) and MapGenie (English) for the LeonidaMapOverlay ASI mod.
+Syncs the MapGenie data and icon atlas for the Leonida map mod.
+Fetches the yellow box positions from Gamersky.
 
 Usage:
-    python sync_map_data.py [--out <dir>] [--zoom 11]
+    python sync_map_data.py [--out <dir>]
 """
 import argparse
-import concurrent.futures
 import html
 import io
 import json
 import math
-import os
 import re
-import sys
 import urllib.request
 from pathlib import Path
 from PIL import Image
 
-from add_yellow_boxes import add_yellow_boxes
+from add_yellow_boxes import CATEGORY_ID, add_yellow_boxes
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -91,90 +88,16 @@ def tile01_to_world(tx: float, ty: float, cal: dict) -> tuple[float, float]:
     return round(wx, 2), round(wy, 2)
 
 
-def sync_gamersky(out_dir: Path, cal: dict) -> dict:
-    print("[1/2] Fetching Gamersky map config & landmarks (gameMapId=261)...")
+def fetch_yellow_box_positions(cal: dict) -> list[dict]:
+    print("[1/2] Fetching yellow box positions from Gamersky...")
     ref = "https://www.gamersky.com/tools/map/gta6/"
     orig = "https://www.gamersky.com"
-    m = http_post_json("https://mapapi.gamersky.com/map/getMap", {"gameMapId": 261}, ref, orig)
-    mp = m["map"]
-    raw_groups = mp.get("landmarkCatalogGroups") or []
-
-    cat_ids = []
-    icon_urls: dict[str, str] = {}
-    groups_out = []
-    cat_meta: dict[int, dict] = {}
-
-    for gi, g in enumerate(raw_groups):
-        g_color = GROUP_COLORS[gi % len(GROUP_COLORS)]
-        cats_out = []
-        for c in g.get("landmarkCatalogs") or []:
-            cid = int(c["id"])
-            cat_ids.append(cid)
-            icon_url = (c.get("iconUrl") or "").strip()
-            if icon_url.startswith("//"):
-                icon_url = "https:" + icon_url
-            if icon_url:
-                icon_urls[str(cid)] = icon_url
-            entry = {
-                "id": cid,
-                "name": (c.get("name") or f"Cat {cid}").strip(),
-                "color": g_color,
-                "iconRect": [0, 0, 0, 0],
-            }
-            cats_out.append(entry)
-            cat_meta[cid] = entry
-        groups_out.append({
-            "id": gi + 1,
-            "name": (g.get("groupName") or f"Group {gi+1}").strip(),
-            "color": g_color,
-            "categories": cats_out,
-        })
-
-    # Download & stitch Gamersky category icons into a single RGBA atlas (48x48 per cell)
-    print(f"      Downloading {len(icon_urls)} Gamersky category icons...")
-    unique_urls = sorted(set(icon_urls.values()))
-    url_to_img: dict[str, Image.Image] = {}
-
-    def dl_icon(u: str):
-        try:
-            b = http_get(u, referer=ref, timeout=15)
-            im = Image.open(io.BytesIO(b)).convert("RGBA")
-            im.thumbnail((48, 48), Image.Resampling.LANCZOS)
-            return u, im
-        except Exception:
-            return u, None
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        for u, im in ex.map(dl_icon, unique_urls):
-            if im is not None:
-                url_to_img[u] = im
-
-    cell = 48
-    cols = 16
-    rows = max(1, (len(url_to_img) + cols - 1) // cols)
-    atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
-    url_to_rect: dict[str, list[int]] = {}
-    for idx, (u, im) in enumerate(url_to_img.items()):
-        cx = (idx % cols) * cell
-        cy = (idx // cols) * cell
-        ox = cx + (cell - im.width) // 2
-        oy = cy + (cell - im.height) // 2
-        atlas.paste(im, (ox, oy), im)
-        url_to_rect[u] = [cx, cy, cell, cell]
-
-    (out_dir / "icons").mkdir(parents=True, exist_ok=True)
-    atlas.save(out_dir / "icons" / "gamersky_atlas.png", "PNG", optimize=True)
-    for cid_str, u in icon_urls.items():
-        if u in url_to_rect:
-            cat_meta[int(cid_str)]["iconRect"] = url_to_rect[u]
-
-    # Fetch all landmarks
     lm_res = http_post_json(
         "https://mapapi.gamersky.com/landmark/getLandmarkList",
         {
             "gameMapId": 261,
             "keyword": None,
-            "catalogIdsSelected": cat_ids,
+            "catalogIdsSelected": [CATEGORY_ID],
             "userLabelTypeName": None,
             "userId": "",
             "isConditionNoneEnable": False,
@@ -195,50 +118,19 @@ def sync_gamersky(out_dir: Path, cal: dict) -> dict:
         tx, ty = lnglat_to_tile01(lng, lat)
         wx, wy = tile01_to_world(tx, ty, cal)
         cid = int(p.get("landmarkCatalogId") or 0)
-        title = (p.get("name") or p.get("fullName") or "").strip()
-        full_name = (p.get("fullName") or "").strip()
-        if not title:
-            title = full_name or f"点位 #{p.get('id')}"
-        elif full_name and full_name != title and len(title) < 4:
-            title = full_name
-        markers_out.append({
-            "id": int(p.get("id") or 0),
-            "catId": cid,
-            "title": title,
-            "desc": strip_html(p.get("description")),
-            "tx": round(tx, 7),
-            "ty": round(ty, 7),
-            "wx": wx,
-            "wy": wy,
-        })
-
-    areas_out = []
-    for a in mp.get("gameMapAreas") or []:
-        ax_val = a.get("x")
-        ay_val = a.get("y")
-        if ax_val is None or ay_val is None:
+        if cid != CATEGORY_ID:
             continue
-        tx, ty = lnglat_to_tile01(float(ax_val), float(ay_val))
-        wx, wy = tile01_to_world(tx, ty, cal)
-        areas_out.append({
-            "name": (a.get("name") or "").strip(),
+        markers_out.append({
+            "id": int(p["id"]),
+            "catId": cid,
             "tx": round(tx, 7),
             "ty": round(ty, 7),
             "wx": wx,
             "wy": wy,
         })
-
-    out = {
-        "source": "gamersky",
-        "groups": groups_out,
-        "regions": areas_out,
-        "markers": markers_out,
-    }
-    (out_dir / "data").mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "data" / "gamersky.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"      Gamersky saved: {len(groups_out)} groups, {len(cat_meta)} categories, {len(markers_out)} markers, {len(url_to_img)} icons.")
-    return out
+    if not markers_out:
+        raise ValueError("No yellow box positions in the Gamersky response")
+    return markers_out
 
 
 def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
@@ -349,13 +241,9 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     cal = dict(DEFAULT_CAL)
-    (out_dir / "data").mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "data" / "calibration.json", "w", encoding="utf-8") as f:
-        json.dump(cal, f, indent=2)
-
-    sync_gamersky(out_dir, cal)
+    boxes = fetch_yellow_box_positions(cal)
     sync_mapgenie(out_dir, cal)
-    add_yellow_boxes(out_dir / "data")  # MapGenie has none; taken from Gamersky
+    add_yellow_boxes(out_dir / "data", boxes)
     print("All LeonidaMap assets synced successfully!")
 
 

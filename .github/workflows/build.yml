@@ -1,5 +1,5 @@
 # Builds the mod and runs its tests on Windows, at every push and pull request that touches them.
-# The same commands as the local build; the built mod and its blip table are kept for a week.
+# The same commands as the local build; the built mod and data are kept for a week.
 name: Build
 
 on:
@@ -33,10 +33,10 @@ jobs:
           mkdir build && cd build
           set "SRC=..\native-overlay\src"
           set "FLAGS=/nologo /std:c++20 /utf-8 /EHsc /MT /O2 /W4 /wd4100 /wd4244 /wd4267 /wd4996 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I..\native-overlay\third_party\vise"
-          set "LIBS=user32.lib gdi32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib winmm.lib winhttp.lib shell32.lib ole32.lib"
-          cl %FLAGS% /LD "%SRC%\dllmain.cpp" "%SRC%\vicehook_dyn.cpp" "%SRC%\native_map_cam.cpp" "%SRC%\config.cpp" "%SRC%\map_data.cpp" "%SRC%\game_sync.cpp" "%SRC%\ui_strings.cpp" "%SRC%\tile_manager.cpp" "%SRC%\input_controller.cpp" "%SRC%\ui_renderer.cpp" "%SRC%\overlay_window.cpp" "%SRC%\update_check.cpp" /link /OUT:LeonidaNativeMap.asi %LIBS% || exit /b 1
+          set "LIBS=user32.lib gdi32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib winmm.lib shell32.lib ole32.lib"
+          cl %FLAGS% /LD "%SRC%\dllmain.cpp" "%SRC%\vicehook_dyn.cpp" "%SRC%\native_map_cam.cpp" "%SRC%\config.cpp" "%SRC%\map_data.cpp" "%SRC%\game_sync.cpp" "%SRC%\ui_strings.cpp" "%SRC%\tile_manager.cpp" "%SRC%\input_controller.cpp" "%SRC%\ui_renderer.cpp" "%SRC%\overlay_window.cpp" /link /OUT:LeonidaNativeMap.asi %LIBS% || exit /b 1
           cl %FLAGS% "..\native-overlay\tests\test_verify.cpp" vicehook_dyn.obj native_map_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj /Fe:leonida_native_verify.exe /link %LIBS% || exit /b 1
-          cl %FLAGS% "..\native-overlay\tests\test_no_graphics.cpp" vicehook_dyn.obj native_map_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj overlay_window.obj update_check.obj /Fe:leonida_no_graphics_verify.exe /link %LIBS% || exit /b 1
+          cl %FLAGS% "..\native-overlay\tests\test_no_graphics.cpp" vicehook_dyn.obj native_map_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj overlay_window.obj /Fe:leonida_no_graphics_verify.exe /link %LIBS% || exit /b 1
 
       - name: Tests
         shell: cmd
@@ -48,9 +48,8 @@ jobs:
       - name: Stage the game pin data
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force build/LeonidaMap/data/lang
-          Copy-Item assets/data/game_blip_types.txt, assets/data/exact_positions*.txt, assets/data/markers.vi.json build/LeonidaMap/data/
-          Copy-Item assets/data/lang/en.txt, assets/data/lang/fr.txt, assets/data/lang/vi.txt build/LeonidaMap/data/lang/
+          New-Item -ItemType Directory -Force build/LeonidaMap
+          Copy-Item assets/data, assets/icons build/LeonidaMap/ -Recurse
 
       - name: Keep the built mod
         uses: actions/upload-artifact@v4
@@ -58,5 +57,5 @@ jobs:
           name: LeonidaNativeMap-game-pins
           path: |
             build/LeonidaNativeMap.asi
-            build/LeonidaMap/data/
+            build/LeonidaMap/
           retention-days: 7

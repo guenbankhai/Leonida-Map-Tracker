@@ -1,12 +1,8 @@
-# LeonidaNativeMap interface texts. Vietnamese: the game pins menu and the texts it shows; English for the rest.
+# LeonidaNativeMap interface texts. Vietnamese game pin interface.
 @name = Tiếng Việt
 @locale = vi-VN
-
 language.short = VI
-language.toast = Ngôn ngữ: Tiếng Việt
-ui.hide_collected_markers = Ẩn điểm đã nhặt
 ui.off = TẮT
-ui.on_2 = BẬT
 pins.apply_on_close = Đang mở map: thay đổi được áp dụng khi đóng map
 pins.hint = Mỗi lần một chế độ. Bấm vào nhóm để mở, bấm ô số để bật/tắt cả nhóm.
 pins.mode.challenges = Thử thách
@@ -29,3 +25,22 @@ pins.popup.sample_title = Ghim mẫu
 pins.popup.teleport = G: dịch chuyển
 pins.teleport_key = Phím dịch chuyển trên map
 pins.title = Pin trên map
+ui.settings = Cài đặt
+ui.native_map_marker_overlay = Hiện ghim trên bản đồ
+ui.sync_collected_items_from_game = Đồng bộ đồ đã nhặt từ game
+ui.collect_sound = Âm báo khi nhặt
+ui.auto_sync_delay = Tự chỉnh độ trễ đồng bộ
+ui.motion_sync_delay = Độ trễ đồng bộ ([ / ])
+ui.world_x_offset_10m = Độ lệch X (±10 m)
+ui.world_y_offset_10m = Độ lệch Y (±10 m)
+ui.reset_offset_sync_delay = Đặt lại độ lệch và độ trễ
+ui.key_menu = Mở menu
+ui.key_overlay = Hiện / ẩn ghim
+ui.key_collect = Đánh dấu đã nhặt
+ui.key_teleport = Dịch chuyển
+ui.keys_reset = Đặt lại phím
+ui.key_wait = Nhấn phím…
+ui.key_footer = Esc để hủy · Backspace để bỏ gán
+input.key_press = Nhấn phím mới
+input.key_used = Phím này đã được gán
+input.key_refused = Không thể gán phím này

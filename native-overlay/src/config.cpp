@@ -103,7 +103,6 @@ constexpr KeySlot kKeySlots[kKeyActions] = {
     {&Config::overlayToggleKey, &Config::overlayToggleKeyName, "overlay_toggle_key"},
     {&Config::quickCollectKey, &Config::quickCollectKeyName, "quick_collect_key"},
     {&Config::quickTeleportKey, &Config::quickTeleportKeyName, "quick_teleport_key"},
-    {&Config::quickSourceKey, &Config::quickSourceKeyName, "quick_source_key"},
 };
 const KeySlot& slotOf(KeyAction a) { return kKeySlots[static_cast<int>(a)]; }
 }  // namespace
@@ -134,7 +133,6 @@ void Config::parseKeys() {
     overlayToggleKey = parseKeyName(overlayToggleKeyName, 'O');
     quickCollectKey  = parseKeyName(quickCollectKeyName, 'C');
     quickTeleportKey = parseKeyName(quickTeleportKeyName, 'G');
-    quickSourceKey   = parseKeyName(quickSourceKeyName, VK_TAB);
 }
 
 std::string Config::normalizeLanguage(const std::string& value) {
@@ -152,12 +150,6 @@ std::string Config::normalizeLanguage(const std::string& value) {
 
 void Config::resolveLanguage(const std::filesystem::path& langDir) {
     if (uiLanguage.empty()) uiLanguage = chooseInitialLanguage(langDir);
-    if (!sourceInIni && isChinese()) source = MapSource::Gamersky;
-}
-
-const char* Config::iconStyleName(int style) {
-    constexpr const char* names[kIconStyles] = {"neon", "arcade", "stickers"};
-    return names[std::clamp(style, 0, kIconStyles - 1)];
 }
 
 bool Config::load(const std::filesystem::path& iniPath) {
@@ -168,7 +160,6 @@ bool Config::load(const std::filesystem::path& iniPath) {
     if (unread) return false;
     std::istringstream f(content);
     if (read == FileRead::Absent) {
-        setupDone = false;  // an .ini without "setup_done" is from before the guide: already set up
         save(iniPath);
         return false;
     }
@@ -190,16 +181,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
         if (isKey) continue;
         if (k == "ui_language" || k == "language") {
             uiLanguage = normalizeLanguage(v);
-        } else if (k == "source") {
-            sourceInIni = true;
-            std::string l = toLower(v);
-            if (l == "mapgenie" || l == "en") source = MapSource::MapGenie;
-            else if (l == "both" || l == "all") source = MapSource::Both;
-            else source = MapSource::Gamersky;
         } else if (k == "overlay_enabled") {
             overlayEnabled = parseBool(v, true);
-        } else if (k == "game_pins") {
-            gamePins = parseBool(v, true);
         } else if (k == "pin_mode") {
             for (int m = 0; m < kPinModes; ++m) {
                 if (toLower(trim(v)) == pinModeName(m)) pinMode = m;
@@ -214,61 +197,22 @@ bool Config::load(const std::filesystem::path& iniPath) {
             targetMarker = parseBool(v, true);
         } else if (k == "collected_display") {
             collectedDisplay = toLower(v) == "dim" ? CollectedDisplay::Dim : CollectedDisplay::Hide;
-        } else if (k == "show_detail_on_hover") {
-            showDetailOnHover = parseBool(v, true);
-        } else if (k == "hide_collected") {
-            hideCollected = parseBool(v, false);
-        } else if (k == "show_nearby_hud") {
-            showNearbyHud = parseBool(v, false);
-        } else if (k == "show_map_banner") {
-            showMapBanner = parseBool(v, true);
-        } else if (k == "show_tracker") {
-            showTracker = parseBool(v, true);
-        } else if (k == "minimap_blips") {
-            minimapBlips = std::clamp(std::atoi(v.c_str()), 0, 40);
-        } else if (k == "minimap_blip_range") {
-            minimapBlipRange = std::clamp(std::atoi(v.c_str()), 20, 5000);
         } else if (k == "minimap_blip_style") {
-            if (!v.empty()) minimapBlipStyle = v;
+            if (!v.empty()) pinFallbackStyle = v;
         } else if (k == "cursor_probe") {
             cursorProbe = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "overlay_copy") {
             overlayCopy = parseBool(v, false);
         } else if (k == "stat_probe") {
             statProbe = parseBool(v, false);
-        } else if (k == "minimap_blip_catalog") {
-            minimapBlipCatalog = parseBool(v, false);
         } else if (k == "blip_probe") {
             blipProbe = parseBool(v, false);
         } else if (k == "game_sync") {
             gameSync = parseBool(v, true);
-        } else if (k == "tracker_x") {
-            trackerX = std::clamp(static_cast<float>(std::atof(v.c_str())), -1.0f, 16384.0f);
-        } else if (k == "tracker_y") {
-            trackerY = std::clamp(static_cast<float>(std::atof(v.c_str())), -1.0f, 16384.0f);
-        } else if (k == "tracker_corner") {
-            if (v == "top-left") trackerCorner = 0;
-            else if (v == "bottom-left") trackerCorner = 2;
-            else if (v == "bottom-right") trackerCorner = 3;
-            else trackerCorner = 1;
-        } else if (k == "icon_style") {
-            for (int i = 0; i < kIconStyles; ++i) if (v == iconStyleName(i)) iconStyle = i;
-        } else if (k == "ui_scale") {
-            uiScale = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.8f, 1.5f);
-        } else if (k == "icon_scale") {
-            iconScale = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.5f, 2.0f);
-        } else if (k == "overlay_opacity") {
-            overlayOpacity = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.3f, 1.0f);
         } else if (k == "menu_opacity") {
             menuOpacity = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 1.0f);
         } else if (k == "sync_delay_ms") {
             syncDelayMs = std::clamp(std::atoi(v.c_str()), -50, 150);
-        } else if (k == "update_check") {
-            updateCheck = parseBool(v, false) ? 1 : 0;
-        } else if (k == "setup_done") {
-            setupDone = parseBool(v, true);
-        } else if (k == "truekeys_told") {
-            trueKeysTold = parseBool(v, false);
         } else if (k == "collect_sound") {
             collectSound = parseBool(v, true);
         } else if (k == "auto_sync") {
@@ -277,16 +221,6 @@ bool Config::load(const std::filesystem::path& iniPath) {
             offsetWx = std::clamp(std::atof(v.c_str()), -500.0, 500.0);
         } else if (k == "offset_wy") {
             offsetWy = std::clamp(std::atof(v.c_str()), -500.0, 500.0);
-        } else if (k == "cal_ax") {
-            double val = std::atof(v.c_str());
-            if (std::fabs(val) > 1e-9) cal.ax = val;
-        } else if (k == "cal_bx") {
-            cal.bx = std::atof(v.c_str());
-        } else if (k == "cal_ay") {
-            double val = std::atof(v.c_str());
-            if (std::fabs(val) > 1e-9) cal.ay = val;
-        } else if (k == "cal_by") {
-            cal.by = std::atof(v.c_str());
         }
     }
     parseKeys();
@@ -297,11 +231,8 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     if (unread) return false;
     std::ostringstream f;
 
-    const char* srcStr = source == MapSource::MapGenie ? "mapgenie"
-                       : (source == MapSource::Both ? "both" : "gamersky");
-
     f << "# LeonidaNativeMap configuration (Native World Map Overlay - Keyboard & Mouse)\n";
-    f << "# Hotkeys: A-Z, 0-9, F1-F12, Home, End, PageUp, PageDown, Tab, or none. Also chosen in the menu, Settings tab\n";
+    f << "# Hotkeys: A-Z, 0-9, F1-F12, Home, End, PageUp, PageDown, Tab, or none. Also chosen in the N menu settings\n";
     f << "# Live motion-sync tuning on native map: '[' (-5ms) and ']' (+5ms)\n\n";
     f << "[keys]\n";
     for (const auto& s : kKeySlots) f << s.iniKey << "=" << this->*s.name << "\n";
@@ -309,52 +240,29 @@ bool Config::save(const std::filesystem::path& iniPath) const {
 
     f << "[overlay]\n";
     f << "ui_language=" << (uiLanguage.empty() ? "en" : uiLanguage) << "\n";
-    f << "source=" << srcStr << "\n";
     f << "overlay_enabled=" << (overlayEnabled ? 1 : 0) << "\n";
-    f << "game_pins=" << (gamePins ? 1 : 0) << "\n";
     f << "pin_mode=" << pinModeName(pinMode) << "\n";
     f << "pin_info=" << (pinInfo == PinInfo::Full ? "full" : "simple") << "\n";
     f << "popup_x=" << popup.x << "\n";
     f << "popup_y=" << popup.y << "\n";
     f << "target_marker=" << (targetMarker ? 1 : 0) << "\n";
     f << "collected_display=" << (collectedDisplay == CollectedDisplay::Dim ? "dim" : "hide") << "\n";
-    f << "show_detail_on_hover=" << (showDetailOnHover ? 1 : 0) << "\n";
-    f << "hide_collected=" << (hideCollected ? 1 : 0) << "\n";
-    f << "show_nearby_hud=" << (showNearbyHud ? 1 : 0) << "\n";
-    f << "show_map_banner=" << (showMapBanner ? 1 : 0) << "\n";
-    f << "show_tracker=" << (showTracker ? 1 : 0) << "\n";
-    {
-        const char* corners[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
-        f << "tracker_corner=" << corners[std::clamp(trackerCorner, 0, 3)] << "\n";
-    }
     f << "game_sync=" << (gameSync ? 1 : 0) << "\n";
-    f << "minimap_blips=" << minimapBlips << "\n";
-    f << "minimap_blip_range=" << minimapBlipRange << "\n";
-    f << "minimap_blip_style=" << minimapBlipStyle << "\n";
-    if (minimapBlipCatalog) f << "minimap_blip_catalog=1\n";
+    f << "minimap_blip_style=" << pinFallbackStyle << "\n";
     if (overlayCopy) f << "overlay_copy=1\n";
     if (statProbe) f << "stat_probe=1\n";
     if (blipProbe) f << "blip_probe=1\n";
     if (cursorProbe) f << "cursor_probe=" << cursorProbe << "\n";
-    f << "tracker_x=" << trackerX << "\n";
-    f << "tracker_y=" << trackerY << "\n";
-    f << "icon_scale=" << iconScale << "\n";
-    f << "ui_scale=" << uiScale << "\n";
-    f << "icon_style=" << iconStyleName(iconStyle) << "\n";
-    f << "overlay_opacity=" << overlayOpacity << "\n";
     f << "menu_opacity=" << menuOpacity << "\n";
     f << "sync_delay_ms=" << syncDelayMs << "\n";
-    if (updateCheck >= 0) f << "update_check=" << updateCheck << "\n";
-    f << "setup_done=" << (setupDone ? 1 : 0) << "\n";
-    if (trueKeysTold) f << "truekeys_told=1\n";
     f << "collect_sound=" << (collectSound ? 1 : 0) << "\n";
     f << "auto_sync=" << (autoSync ? 1 : 0) << "\n\n";
 
     f << "[calibration]\n";
     char buf[256];
     std::snprintf(buf, sizeof(buf),
-                  "offset_wx=%.2f\noffset_wy=%.2f\ncal_ax=%.12e\ncal_bx=%.10f\ncal_ay=%.12e\ncal_by=%.10f\n",
-                  offsetWx, offsetWy, cal.ax, cal.bx, cal.ay, cal.by);
+                  "offset_wx=%.2f\noffset_wy=%.2f\n",
+                  offsetWx, offsetWy);
     f << buf;
     std::string content;
     for (const char c : f.str()) {

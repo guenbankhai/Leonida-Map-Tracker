@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include "../src/overlay_window.h"
+#include "../src/safe_file.h"
 #include "../src/vicehook_dyn.h"
 
 namespace {
@@ -69,9 +70,10 @@ int main(int argc, char** argv) {
     fs::remove_all(base);
     fs::create_directories(base);
     fs::copy(assets / "data", base / "data", fs::copy_options::recursive);
-    // The list of what is near is on: the window is wanted without a map. The markers on the map are off.
-    std::ofstream(base / "LeonidaNativeMap.ini") << "[overlay]\nui_language=en\nsetup_done=1\nshow_nearby_hud=1\n"
-                                                    "overlay_enabled=0\ngame_pins=0\nminimap_blips=5\nminimap_blip_range=5000\n";
+    // A legacy INI still publishes game pins with graphics unavailable.
+    fs::copy(assets / "icons", base / "icons", fs::copy_options::recursive);
+    std::ofstream(base / "LeonidaNativeMap.ini") << "[overlay]\nui_language=en\n"
+        "overlay_enabled=1\ngame_pins=0\nsource=gamersky\nminimap_blips=5\n";
 
     vh::api().showNotification = [](const char* text) {
         std::lock_guard<std::mutex> lk(g_mtx);
@@ -117,21 +119,33 @@ int main(int argc, char** argv) {
     }
 
     uint64_t seen = 0;
-    std::vector<lmap::SharedBridge::MinimapTarget> blips;
-    pumpFor(2.5, [&] { return bridge.takeMinimapTargets(seen, blips) && !blips.empty(); });
-    CHECK(blips.size() == 5);  // the game draws them: they need neither the window nor the map's markers
+    std::unordered_map<int, uint32_t> sprites;
+    std::vector<lmap::SharedBridge::PinIcon> requested;
+    uint64_t iconsVersion = 0;
+    pumpFor(3.0, [&] { return bridge.takePinIconsAsked(iconsVersion, requested); });
+    CHECK(iconsVersion != 0 && !requested.empty());
+    bridge.setPinIconsMade(iconsVersion, std::move(sprites));
+    std::vector<lmap::SharedBridge::GamePinTarget> blips;
+    pumpFor(2.5, [&] { return bridge.takeGamePinTargets(seen, blips) && !blips.empty(); });
+    CHECK(blips.size() > 5);
+    CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
 
     pumpFor(9.0);
     CHECK(g_attempts <= 6);  // a graphics device made every two seconds for nothing would be felt
 
     g_device = true;  // a device, but still no DirectComposition: Proton
-    pumpFor(17.0, shown);
-    CHECK(shown());  // it comes back by itself
+    pumpFor(17.0, [] { return g_compositionAsked > 0; });
     CHECK(g_compositionAsked > 0);
+    bridge.toggleMenuRequested = true;
+    pumpFor(3.0, [&] { return bridge.menuOpen.load() && shown(); });
+    CHECK(bridge.menuOpen && shown());
     CHECK(window && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) == 0);  // copied to it
     bridge.toggleMenuRequested = true;
-    pumpFor(1.0, [&] { return bridge.menuOpen.load(); });
-    CHECK(bridge.menuOpen && shown());
+    pumpFor(2.0, [&] { return !bridge.menuOpen.load(); });
+    CHECK(!bridge.menuOpen);
+    std::string ini;
+    CHECK(lmap::readWholeFile(base / "LeonidaNativeMap.ini", ini) == lmap::FileRead::Read);
+    CHECK(ini.find("game_pins") == std::string::npos);
 
     overlay.stop();
     DestroyWindow(g_game);

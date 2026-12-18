@@ -1,101 +1,14 @@
 # Interface texts of version 1.4 (en, zh, fr), from scripts/snapshot_ui_texts.py
- (view details on right or press G to teleport)	（可在右侧查看攻略或按 G 传送）	 (fiche à droite, G pour se téléporter)
- [GS]	 [游民]	 [GS]
- pins visible)	 点位显示中)	 marqueurs)
- · Pinned	 · 已锁定	 · Épinglé
-%d left  ·  %d/%d collected	剩余 %d  ·  已收集 %d/%d	%d à collecter  ·  %d/%d
-%d left · %d/%d	剩 %d · %d/%d	reste %d · %d/%d
-(No extra guide text for this marker. You can mark collected or teleport below.)	（该点位暂无文字攻略，可直接标记已收集或传送）	(Aucun guide pour ce point. Tu peux le marquer comme collecté ou t’y téléporter.)
-+ %d more groups (see Filters)	+ 另有 %d 个分组（见筛选）	+ %d autres groupes (voir Filtres)
-ATM	ATM	DAB
-All	全选	Tous
-All marker categories enabled	已显示全部分类点位	Toutes les catégories sont affichées
-All markers hidden	已清空全部点位显示	Tous les marqueurs sont masqués
-Bot. left	左下	Bas g.
-Bot. right	右下	Bas dr.
-COLLECTION TRACKER	收集进度	SUIVI DE COLLECTE
-Card	Card	Cartes
-Click map to return · Tab Source · / Search · [/] Sync · N/Esc Close	点右侧空白返回游戏地图 · Tab 切源 · / 搜索 · [ / ] 同步微调 · N/Esc 关	Tab Source · / Chercher · [/] Sync. · N/Échap Fermer
-Collected ✓	已收集 ✓	Collecté ✓
-Collection Tracker Position	收集进度面板位置	Position du suivi de collecte
-Collection Tracker on Map	地图收集进度面板	Suivi de collecte sur la carte
-Coords (%.0f, %.0f)  ·  %ls	坐标 (%.0f, %.0f)   ·   %ls	Coord. (%.0f, %.0f)  ·  %ls
-Coords (%.0f, %.0f)  ·  Dist %ls  ·  %ls	坐标 (%.0f, %.0f)   ·   距离 %ls   ·   %ls	Coord. (%.0f, %.0f)  ·  %ls  ·  %ls
-Core	核心收集	Essentiels
-Custom	自定义	Libre
-Data Source: Gamersky (ZH)	已切换数据源: 游民星空 (中文)	Source : Gamersky (ZH)
-Data Source: Gamersky + MapGenie (Merged)	已切换数据源: 游民星空 + MapGenie 双源合并	Sources fusionnées : Gamersky et MapGenie
-Data Source: MapGenie (EN)	已切换数据源: MapGenie (英文)	Source : MapGenie (EN)
 EN	中文	FR
 English	简体中文	Français
-Enter gameplay and select a marker first	请先进入游戏并选中一个点位	Reprends la partie et sélectionne un point
-Filters	分类筛选	Filtres
-Gamersky	游民 中文	Gamersky
-Gamersky	游民星空	Gamersky
-Gamersky + MapGenie	游民+MapGenie 双源	Gamersky + MapGenie
-Gamersky ZH	游民星空 中文	Gamersky (ZH)
-HIDDEN	叠加:已隐藏	Masqués
-Hide Collected Markers	隐藏已收集的点位	Masquer les points collectés
-Hiding collected markers	已隐藏已收集点位	Points collectés masqués
-LEONIDA OVERLAY	LEONIDA 地图覆盖层	CARTE LEONIDA
-LEONIDA OVERLAY  ·  %ls  |  %ls (%zu)  |  %d/%d  |  [%ls] Menu  [%ls] Toggle  [[/]] Sync(%dms)	LEONIDA 覆盖层  ·  %ls  |  %ls (%zu点)  |  已收集 %d/%d  |  [%ls] 菜单  [%ls] 开关  [[/]] 同步(%dms)	CARTE LEONIDA  ·  %ls  |  %ls (%zu)  |  %d/%d  |  [%ls] Menu  [%ls] Affichage  [[/]] Sync. %d ms
-Language / 界面语言	界面语言 / Language	Langue de l’interface
 LeonidaNativeMap: Cannot teleport (player ped not ready)	LeonidaNativeMap: 无法传送（未检测到玩家角色）	LeonidaNativeMap : personnage indisponible pour la téléportation
-Marker Icon Scale	地图图标尺寸	Taille des icônes
-Marker Opacity	图标透明度	Opacité des marqueurs
-Merged	双源合并	Fusionnées
-Minimap Blips (nearest uncollected)	小地图标记（最近未收集）	Repères sur la mini-carte
 Motion Sync Delay ([ / ])	移动同步延迟 (键 [ / ])	Délai de synchronisation ([ / ])
-Motion sync delay: %d ms (pins ahead: ], behind: [)	移动同步延迟补偿: %d ms（点位超前按 ]，落后按 [）	Délai de synchronisation : %d ms (en avance : ], en retard : [)
-Mural	Mural	Fresques
 Native Map Marker Overlay	原生世界地图点位覆盖层	Marqueurs sur la carte du jeu
-Native Map Overlay: HIDDEN	原生地图覆盖层: 已隐藏	Marqueurs sur la carte : masqués
-Native Map Overlay: ON	原生地图覆盖层: 已开启	Marqueurs sur la carte : affichés
-Nearby Collectibles	附近未收集点位	À collecter à proximité
-Nearby Collectibles HUD	平时游玩显示附近收集提示	Objets à collecter à proximité
-Nearby Collectibles HUD: OFF	游玩时附近收集提示: 已关闭	Objets à proximité : masqués
-Nearby Collectibles HUD: ON	游玩时附近收集提示: 已开启	Objets à proximité : affichés
-None	清空	Aucun
 OFF	关闭	Désactivé
-ON	叠加:开	Visibles
-ON	开启	Activé
-Pinned: 	已锁定点位: 	Épinglé : 
-Preset applied: Core Collectibles	已应用预设: 核心收集点位	Filtre appliqué : objets essentiels
-Reset	重置	Réinit.
 Reset Offset & Sync Delay	重置偏移与同步延迟默认值	Réinitialiser décalage et délai
-Reset world offset (0, 0) & sync delay (40ms)	已重置世界坐标偏移 (0, 0) 与同步延迟 (40ms)	Décalage (0, 0) et délai (40 ms) réinitialisés
-Safehouse	Safehouse	Planques
-Search	搜索点位	Recherche
 Settings	显示设置	Réglages
-Show Detail Card on Hover	悬停点位自动显示攻略卡	Fiche au survol
-Showing collected markers	显示包含已收集点位	Points collectés affichés
-Stunt	Stunt	Cascades
 Sync Collected Items from Game	从游戏同步已收集物品	Synchronisation avec le jeu
-Synced with the game: +%d collected	已与游戏同步：+%d 个已收集	Synchronisé avec le jeu : +%d collecté(s)
-TRACKER  ·  drag to move	收集进度  ·  拖动以移动	SUIVI  ·  glisser pour déplacer
-Teleported to %s (%.0f, %.0f, Z=%.1f)	已传送至 %s (%.0f, %.0f, Z=%.1f)	Téléportation vers %s (%.0f, %.0f, Z=%.1f)
-Top Status Banner on Map	原生地图顶部状态提示条	Bandeau d’état sur la carte
-Top left	左上	Haut g.
-Top right	右上	Haut dr.
-UI Language: English	界面语言: 简体中文	Langue : français
-Uncollected	未收集	À collecter
 Unmarked: 	已取消收集: 	Collecte annulée : 
-Unseen	隐已收集	À collecter
 World X Offset (±10m)	世界坐标 X 微调 (±10m)	Décalage X (±10 m)
 World Y Offset (±10m)	世界坐标 Y 微调 (±10m)	Décalage Y (±10 m)
-[%ls] Toggle Collected   ·   [%ls] Teleport	[%ls] 标记已收集   ·   [%ls] 传送	[%ls] Marquer la collecte   ·   [%ls] Se téléporter
-⊕ Calibrate: Align this pin to player position	⊕ 微调对齐：将此点对齐至当前玩家坐标	⊕ Aligner ce point sur le joueur
-⊕ Offset aligned to current player position & saved	⊕ 已将点位偏移对齐至玩家当前坐标并保存	⊕ Alignement sur le joueur enregistré
-○ Mark Collected (C)	○ 标记收集 (C)	○ Marquer collecté (C)
-○ Open GTA VI world map (M / Pause Map) to project pins	○ 打开游戏原生地图 (M / 菜单地图) 即自动叠加点位	○ Ouvre la carte du jeu pour voir les marqueurs
-● Synced to GTA VI Native Map  (	● 已同步游戏原生世界地图  (	● Carte synchronisée (
-⚡ Teleport Here (G)	⚡ 传送到此处 (G)	⚡ Se téléporter (G)
-⚡ Teleporting to: 	⚡ 正在传送: 	⚡ Téléportation vers : 
-✓ Collected (C)	✓ 已收集 (C)	✓ Collecté (C)
 ✓ Collected: 	✓ 已标记收集: 	✓ Collecté : 
-出众载具	出众载具	Véhicules
-收藏卡	收藏卡	Cartes
-改款武器	改款武器	Armes
-火烈鸟	火烈鸟	Flamants
-藏身处	藏身处	Planques
-🔍 Search markers / categories (/ or click)	🔍 输入点位/分类/攻略 (点击或按 / )	🔍 Rechercher un point ou une catégorie

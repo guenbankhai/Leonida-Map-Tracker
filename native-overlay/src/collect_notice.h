@@ -8,29 +8,6 @@
 
 namespace lmap {
 
-// How to say that the game sync ticked markers. While playing, a message would bring up the overlay
-// window over the whole game: Windows then composes the picture, and the frame rate drops for as long
-// as the message lasts. So a sound while playing, and the message once the map or the menu is open.
-class CollectNotice {
-public:
-    // Markers just ticked. True: play the sound, the message waits.
-    bool collected(int count, bool overlayOpen) {
-        m_pending += count;
-        return !overlayOpen;
-    }
-
-    // Number to show in the message now, 0 for none.
-    int takeMessage(bool overlayOpen) {
-        if (!overlayOpen) return 0;
-        const int count = m_pending;
-        m_pending = 0;
-        return count;
-    }
-
-private:
-    int m_pending = 0;
-};
-
 // Two soft rising notes, made here rather than shipped: a WAV file in memory, 16-bit mono.
 inline std::vector<uint8_t> makeCollectChime() {
     constexpr uint32_t rate = 44100;

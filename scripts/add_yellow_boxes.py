@@ -17,7 +17,7 @@ CATEGORY_ID = 10296
 CATEGORY = "Yellow Box"
 GROUP = "Exploration"
 COLOR = "ffd23f"
-# MapGenie's own picture for the category, used only where the mod's icons have none: its safe.
+# The game pin uses the Safe icon from the MapGenie atlas.
 SOURCE_ICON = "Safe"
 NAMES = {"fr": "Coffre jaune", "ru": "Жёлтый ящик"}
 
@@ -38,11 +38,13 @@ def nearest_region(regions, wx, wy):
     return min(regions, key=lambda r: math.hypot(r["wx"] - wx, r["wy"] - wy))["name"]
 
 
-def add_yellow_boxes(data: Path):
+def add_yellow_boxes(data: Path, positions=None):
     notes = read_notes(Path(__file__).resolve().parent / "data" / "yellow_boxes.txt")
 
-    gamersky = json.loads((data / "gamersky.json").read_text(encoding="utf-8"))
-    boxes = sorted((m for m in gamersky["markers"] if m["catId"] == CATEGORY_ID), key=lambda m: m["id"])
+    if positions is None:
+        path = Path(__file__).resolve().parent / "data" / "yellow_box_positions.json"
+        positions = json.loads(path.read_text(encoding="utf-8"))
+    boxes = sorted(positions, key=lambda marker: marker["id"])
     missing = [m["id"] for m in boxes if m["id"] not in notes]
     if missing:
         raise SystemExit(f"no note in yellow_boxes.txt for Gamersky boxes {missing}")

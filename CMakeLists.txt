@@ -25,7 +25,6 @@ add_library(LeonidaNativeMap SHARED
     native-overlay/src/input_controller.cpp
     native-overlay/src/ui_renderer.cpp
     native-overlay/src/overlay_window.cpp
-    native-overlay/src/update_check.cpp
 )
 set_target_properties(LeonidaNativeMap PROPERTIES
     PREFIX ""
@@ -45,7 +44,7 @@ if (MSVC)
     )
 endif()
 target_link_libraries(LeonidaNativeMap PRIVATE
-    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm winhttp shell32 ole32
+    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm shell32 ole32
 )
 
 add_executable(leonida_native_verify

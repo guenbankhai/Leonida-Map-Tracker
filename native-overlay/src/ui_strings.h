@@ -17,7 +17,7 @@ extern const UiStringDef kUiStrings[];
 extern const size_t kUiStringCount;
 
 // One data/lang/<code>.txt file: UTF-8 (BOM allowed), "key = text" lines, '#' comments,
-// "@name" (shown in the language menu) and "@locale" (Windows locale for accent-blind search).
+// "@name" (shown in the language menu) and "@locale" (Windows locale).
 // "\n" in a text is a line break, "\\" a backslash; a text written "…" keeps its outer spaces.
 struct LanguageFile {
     std::string code;
@@ -72,7 +72,6 @@ std::wstring languageShortLabel(const Translations& texts);
 
 // The teleport message, whole: the label is never cut, inside a character or elsewhere.
 // format has the conversions of the English "Teleported to %s (%.0f, %.0f, Z=%.1f)".
-std::string formatTeleportDone(const std::string& format, const std::string& label, double x, double y, double z);
 
 // First run: chooseLanguageFor the Windows display language.
 std::string chooseInitialLanguage(const std::filesystem::path& langDir);

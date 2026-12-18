@@ -39,7 +39,7 @@ private:
 
 // Keys of the menu that go on while held; the others act once, or a held menu key closes what it opened
 inline bool repeatsWhileHeld(WPARAM vk) {
-    return vk == VK_BACK || vk == VK_UP || vk == VK_DOWN || vk == VK_OEM_4 || vk == VK_OEM_6;
+    return vk == VK_OEM_4 || vk == VK_OEM_6;
 }
 
 // Windows' cursor can be followed on the map: shown, and not held in one place (a port holds it in the
@@ -67,17 +67,15 @@ public:
 
     // Win32 handlers (active while Control Menu is open)
     void onMouseMove(OverlayAppState& st, float x, float y);
-    void onLButtonDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, float x, float y);
+    void onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y);
     void onLButtonUp(OverlayAppState& st);
     bool draggingPanel() const { return m_draggedPanel != DraggedPanel::None; }
     void onMouseWheel(OverlayAppState& st, float x, float y, int delta);
-    void onKeyDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, WPARAM vk);
-    void onChar(OverlayAppState& st, wchar_t ch);
+    void onKeyDown(OverlayAppState& st, SharedBridge& bridge, WPARAM vk);
 
 private:
-    void executeButton(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, int btnId, int dir = 1);
-    void activateMenuRow(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, int rowIdx, bool toggleGroupBox, int dir = 1);
-    void saveNamedPreset(OverlayAppState& st);
+    void executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId);
+    void activateMenuRow(OverlayAppState& st, SharedBridge& bridge, int rowIdx, bool toggleGroupBox);
     void nudgeSyncDelay(OverlayAppState& st, int steps);
     void performQuickCollect(OverlayAppState& st);
     void performTeleport(OverlayAppState& st, SharedBridge& bridge, MarkerRef target);
@@ -86,7 +84,7 @@ private:
 
     ToggleMenuFn m_onToggleMenu;
 
-    enum class DraggedPanel { None, Tracker, Popup };
+    enum class DraggedPanel { None, Popup };
     DraggedPanel m_draggedPanel = DraggedPanel::None;
     // Map selector: the mouse moves it, or the controller pans the map under it (it then sits on the
     // map's pan target). Controller mode starts when the map pans with the mouse still, and ends when

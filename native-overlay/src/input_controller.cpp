@@ -1,12 +1,8 @@
 #include "input_controller.h"
 #include "collect_notice.h"
-#include "setup_guide.h"
-#include "update_check.h"
-#include <shellapi.h>
 #include "vicehook_dyn.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace lmap {
 
@@ -17,20 +13,13 @@ bool ptInRect(const D2D1_RECT_F& r, float x, float y) {
 
 bool overPopupPreview(const OverlayAppState& st, float x, float y) {
     const auto& popup = st.popupPreviewRect;
-    return st.menuOpen && st.cfg.gamePins && popup.right > popup.left && ptInRect(popup, x, y) &&
-           !(st.setupOpen && ptInRect(st.menuRect, x, y));
+    return st.menuOpen && popup.right > popup.left && ptInRect(popup, x, y);
 }
 
 const wchar_t* tr(const OverlayAppState& st, const char* key) {
     return st.texts.text(key);
 }
 
-const wchar_t* kQuickSearchTagsZh[5] = {
-    L"收藏卡", L"火烈鸟", L"改款武器", L"藏身处", L"出众载具"
-};
-const wchar_t* kQuickSearchTagsEn[5] = {
-    L"Card", L"Mural", L"Stunt", L"Safehouse", L"ATM"
-};
 }  // namespace
 
 bool windowsCursorUsable(bool showing, bool hasPicture, const RECT& clip) {
@@ -79,85 +68,39 @@ void InputController::nudgeSyncDelay(OverlayAppState& st, int steps) {
     st.cfg.syncDelayMs = std::clamp(st.syncDelayMs() + steps * 5, -50, 150);
     st.cfg.autoSync = false;
     st.saveConfig();
-    wchar_t buf[160];
-    std::swprintf(buf, 160, tr(st, "input.motion_sync_delay_d_ms_pins"),
-                  st.cfg.syncDelayMs);
-    st.showToast(buf, 2.4);
 }
 
 void InputController::performQuickCollect(OverlayAppState& st) {
-    MarkerRef target = st.activeDetailMarker();
-    if (!target.valid()) return;
+    const MarkerRef target = st.hoveredMarker;
+    const Marker* marker = st.data.getMarker(target);
+    if (!marker || !st.liveGamePinIds.contains(marker->id)) return;
     bool nowC = st.data.toggleCollected(target);
-    const Marker* m = st.data.getMarker(target);
     std::wstring prefix = nowC ? tr(st, "input.collected")
                                : tr(st, "input.unmarked");
-    std::wstring msg = prefix + (m ? m->displayTitle() : L"");
-    st.showToast(msg, 2.2);
+    const std::wstring msg = prefix + marker->displayTitle();
     vh::notify(MapDataStore::wideToUtf8(msg));
 }
 
 void InputController::performTeleport(OverlayAppState& st, SharedBridge& bridge, MarkerRef target) {
     if (!target.valid()) return;
     if (st.unsupportedGame) {  // the ground and collision functions were only checked on the known build
-        st.showToast(tr(st, "game.unsupported"), 4.0);
+        vh::notify(MapDataStore::wideToUtf8(tr(st, "game.unsupported")));
         return;
     }
     if (const Marker* m = st.data.getMarker(target)) {
         double wx = 0.0, wy = 0.0;
         st.markerWorldPos(*m, wx, wy);
-        const auto& title = m->displayTitle();
-        if (!bridge.requestTeleport(wx, wy, MapDataStore::wideToUtf8(title),
+        if (!bridge.requestTeleport(wx, wy,
                                     MapDataStore::wideToUtf8(tr(st, "teleport.not_ready")),
-                                    MapDataStore::wideToUtf8(tr(st, "teleport.failed")),
-                                    MapDataStore::wideToUtf8(tr(st, "teleport.done")))) return;
-        st.showToast(std::wstring(tr(st, "input.teleporting_to")) + title, 2.5);
-        if (st.menuOpen && m_onToggleMenu) m_onToggleMenu(false);
+                                    MapDataStore::wideToUtf8(tr(st, "teleport.failed")))) return;
     }
 }
 
-void InputController::saveNamedPreset(OverlayAppState& st) {
-    using Stored = MapDataStore::PresetStored;
-    const Stored stored = st.data.storePreset(st.presetName);
-    if (stored == Stored::Invalid) return;  // nothing typed yet: the field stays open
-    if (stored == Stored::Full) {
-        wchar_t buf[160];
-        std::swprintf(buf, 160, tr(st, "input.preset_limit_d"), static_cast<int>(MapDataStore::kMaxPresets));
-        st.showToast(buf, 3.5);
-        return;
-    }
-    const bool written = st.savePresets();
-    st.showToast(written ? tr(st, stored == Stored::Added ? "input.preset_saved" : "input.preset_replaced") + st.presetName
-                         : std::wstring(tr(st, "input.preset_not_written")), written ? 2.4 : 4.0);
-    st.leavePresetEditing();
-}
-
-void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, int btnId, int dir) {
-    constexpr int kPresets = static_cast<int>(MapDataStore::kMaxPresets);
-    const int del = btnId - BTN_USER_PRESET_DEL_0;
-    const bool confirmed = del >= 0 && del < kPresets && st.presetDeleteArmed == del;
-    st.presetDeleteArmed = -1;  // any other button gives up the deletion
-    if (del >= 0 && del < kPresets) {
-        if (!confirmed) {
-            st.presetDeleteArmed = del;
-        } else if (del < static_cast<int>(st.data.presets.size())) {
-            const std::wstring name = st.data.presets[del].name;
-            st.data.removePreset(del);
-            st.showToast(st.savePresets() ? tr(st, "input.preset_deleted") + name : std::wstring(tr(st, "input.preset_not_written")));
-        }
-        return;
-    }
-    if (const int idx = btnId - BTN_USER_PRESET_0; idx >= 0 && idx < kPresets) {
-        if (st.data.applyPreset(idx)) {
-            st.saveFilters();
-            st.showToast(tr(st, "input.preset_applied") + st.data.presets[idx].name);
-        }
-        return;
-    }
+void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId) {
     if (btnId >= BTN_PIN_MODE_0 && btnId < BTN_PIN_MODE_0 + Config::kPinModes) {
         st.cfg.pinMode = btnId - BTN_PIN_MODE_0;
+        st.settingsShown = false;
         st.listScroll = 0.0f;
-        st.listCursor = 0;
         st.saveConfig();
         return;
     }
@@ -183,199 +126,37 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         return;
     }
     if (btnId == SET_TELEPORT_KEY) {
-        st.cfg.setKey(KeyAction::Teleport, st.cfg.key(KeyAction::Teleport) != 0 ? 0u : static_cast<UINT>('G'));
-        st.saveConfig();
-        return;
-    }
-    if (btnId >= BTN_THEME_0 && btnId < BTN_THEME_0 + Config::kIconStyles) {
-        st.cfg.iconStyle = btnId - BTN_THEME_0;
-        st.saveConfig();
+        if (st.cfg.quickTeleportKey != 0) {
+            st.cfg.setKey(KeyAction::Teleport, 0);
+            st.saveConfig();
+            return;
+        }
+        st.keyCapture = static_cast<int>(KeyAction::Teleport);
+        captureKey(st, 'G');
+        if (st.keyCapture >= 0) {
+            st.settingsShown = true;
+            st.listScroll = 0.0f;
+        }
         return;
     }
     if (btnId >= SET_KEY_0 && btnId < SET_KEY_0 + kKeyActions) {
         st.keyCapture = btnId - SET_KEY_0;
-        st.showToast(tr(st, "input.key_press"), 6.0);
-        return;
-    }
-    if (st.setupOpen) st.setupNaming = btnId == BTN_SETUP_NAME;
-    if (btnId >= BTN_SETUP_CHOICE_0 && btnId <= BTN_SETUP_CHOICE_LAST) {
-        applySetupChoice(st, btnId - BTN_SETUP_CHOICE_0);
+        st.keyCaptureHint = "input.key_press";
         return;
     }
     switch (btnId) {
-        case BTN_USER_PRESET_ADD:
-            st.leavePresetEditing();
-            st.presetNaming = true;
-            break;
-        case BTN_USER_PRESET_NAME:
-            break;
-        case BTN_USER_PRESET_OK:
-            saveNamedPreset(st);
-            break;
-        case BTN_USER_PRESET_CANCEL:
-            st.leavePresetEditing();
-            break;
         case BTN_CLOSE_MENU:
             if (m_onToggleMenu) m_onToggleMenu(false);
             break;
         case BTN_LANG_TOGGLE:
-        case SET_UI_LANGUAGE:
-            st.setLanguage(st.nextLanguage());  // saves the setting
-            st.showToast(tr(st, "language.toast"));
+            st.setLanguage(st.nextLanguage());
             break;
-        case BTN_TAB_PROGRESS:
-            st.activeTab = MenuTab::Progress;
-            st.leavePresetEditing();
-            st.searchFocused = false;
-            st.listScroll = 0.0f;
-            st.listCursor = 0;
-            break;
-        case BTN_TAB_FILTERS:
-            if (st.progressFocus >= 0) {  // this tab shows and changes the player's own filters
-                st.endProgressFocus();
-                st.showToast(tr(st, "input.progress_filters_back"));
-            }
-            st.activeTab = MenuTab::Filters;
-            st.searchFocused = false;
-            st.listScroll = 0.0f;
-            st.listCursor = 0;
-            break;
-        case BTN_TAB_SEARCH:
-            st.activeTab = MenuTab::Search;
-            st.leavePresetEditing();
-            st.listScroll = 0.0f;
-            st.listCursor = 0;
-            break;
-        case BTN_TAB_SETTINGS:
-            st.activeTab = MenuTab::Settings;
-            st.leavePresetEditing();
-            st.searchFocused = false;
-            st.listScroll = 0.0f;
-            st.listCursor = 0;
-            break;
-        case BTN_SRC_GAMERSKY:
-            st.endProgressFocus();
-            st.cfg.source = MapSource::Gamersky;
-            st.searchDirty = true;
-            st.listScroll = 0.0f;
-            st.saveConfig();
-            st.showToast(tr(st, "input.data_source_gamersky_zh"));
-            break;
-        case BTN_SRC_MAPGENIE:
-            st.endProgressFocus();
-            st.cfg.source = MapSource::MapGenie;
-            st.searchDirty = true;
-            st.listScroll = 0.0f;
-            st.saveConfig();
-            st.showToast(tr(st, "input.data_source_mapgenie_en"));
-            break;
-        case BTN_SRC_BOTH:
-            st.endProgressFocus();
-            st.cfg.source = MapSource::Both;
-            st.searchDirty = true;
-            st.listScroll = 0.0f;
-            st.saveConfig();
-            st.showToast(tr(st, "input.data_source_gamersky_mapgenie_merged"));
-            break;
-        case BTN_PRESET_CORE:
-            st.data.gamersky.applyPresetCoreCollectibles();
-            st.data.mapgenie.applyPresetCoreCollectibles();
-            st.saveFilters();
-            st.showToast(tr(st, "input.preset_applied_core_collectibles"));
-            break;
-        case BTN_PRESET_PROGRESS:
-            if (st.cfg.source == MapSource::Gamersky) {  // its categories are MapGenie's
-                st.showToast(tr(st, "input.progress_needs_mapgenie"), 3.5);
-                break;
-            }
-            st.applyProgressFilter();
-            st.saveFilters();
-            st.showToast(tr(st, "input.preset_applied_progress"), 3.0);
-            break;
-        case BTN_PRESET_ALL:
-            st.data.gamersky.setAllCategories(true);
-            st.data.mapgenie.setAllCategories(true);
-            st.saveFilters();
-            st.showToast(tr(st, "input.all_marker_categories_enabled"));
-            break;
-        case BTN_PRESET_NONE:
-            st.data.gamersky.setAllCategories(false);
-            st.data.mapgenie.setAllCategories(false);
-            st.saveFilters();
-            st.showToast(tr(st, "input.all_markers_hidden"));
-            break;
-        case BTN_HIDE_COLLECTED:
-        case SET_HIDE_COLLECTED:
-            st.cfg.hideCollected = !st.cfg.hideCollected;
-            st.searchDirty = true;
-            st.saveConfig();
-            st.showToast(st.cfg.hideCollected
-                ? tr(st, "input.hiding_collected_markers")
-                : tr(st, "input.showing_collected_markers"));
-            break;
-        case BTN_SEARCH_BOX:
-            st.activeTab = MenuTab::Search;
-            st.searchFocused = true;
-            break;
-        case BTN_SEARCH_CLEAR:
-            st.searchW.clear();
-            st.searchResults.clear();
-            st.searchDirty = false;
+        case BTN_SETTINGS:
+            st.settingsShown = !st.settingsShown;
             st.listScroll = 0.0f;
             break;
-        case BTN_QUICK_TAG_0:
-        case BTN_QUICK_TAG_1:
-        case BTN_QUICK_TAG_2:
-        case BTN_QUICK_TAG_3:
-        case BTN_QUICK_TAG_4: {
-            int idx = btnId - BTN_QUICK_TAG_0;
-            bool useEnTags = (st.cfg.source == MapSource::MapGenie) || (st.cfg.source == MapSource::Both && !st.cfg.isChinese());
-            st.searchW = useEnTags ? kQuickSearchTagsEn[idx] : kQuickSearchTagsZh[idx];
-            st.searchDirty = true;
-            st.listScroll = 0.0f;
-            st.listCursor = 0;
-            break;
-        }
-        case BTN_DETAIL_COLLECT:
-            performQuickCollect(st);
-            break;
-        case BTN_DETAIL_TELEPORT:
-            performTeleport(st, bridge, st.activeDetailMarker());
-            break;
-        case BTN_DETAIL_UNPIN:
-            st.pinnedMarker = {};
-            break;
-        case BTN_DETAIL_ALIGN_PLAYER: {
-            MarkerRef target = st.activeDetailMarker();
-            if (tel.valid && target.valid()) {
-                if (const Marker* m = st.data.getMarker(target)) {
-                    st.cfg.offsetWx = std::clamp(tel.wx - m->wx, -500.0, 500.0);
-                    st.cfg.offsetWy = std::clamp(tel.wy - m->wy, -500.0, 500.0);
-                    st.saveConfig();
-                    st.showToast(tr(st, "input.offset_aligned_to_current_player_position"), 2.8);
-                }
-            } else {
-                st.showToast(tr(st, "input.enter_gameplay_and_select_a_marker"));
-            }
-            break;
-        }
         case SET_OVERLAY_ENABLED:
             st.cfg.overlayEnabled = !st.cfg.overlayEnabled;
-            st.saveConfig();
-            st.showToast(st.cfg.overlayEnabled
-                ? tr(st, "input.native_map_overlay_on")
-                : tr(st, "input.native_map_overlay_hidden"));
-            break;
-        case SET_DETAIL_ON_HOVER:
-            st.cfg.showDetailOnHover = !st.cfg.showDetailOnHover;
-            st.saveConfig();
-            break;
-        case SET_SHOW_BANNER:
-            st.cfg.showMapBanner = !st.cfg.showMapBanner;
-            st.saveConfig();
-            break;
-        case SET_SHOW_TRACKER:
-            st.cfg.showTracker = !st.cfg.showTracker;
             st.saveConfig();
             break;
         case SET_GAME_SYNC:
@@ -383,107 +164,27 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             bridge.gameSyncEnabled.store(st.cfg.gameSync, std::memory_order_relaxed);
             st.saveConfig();
             break;
-        case SET_UPDATE_CHECK:
-            st.cfg.updateCheck = st.cfg.updateCheck == 1 ? 0 : 1;
-            st.saveConfig();
-            break;
         case SET_KEYS_RESET:
             st.cfg.resetKeys();
             st.saveConfig();
-            st.showToast(tr(st, "input.keys_reset"));
-            break;
-        case SET_SETUP_GUIDE:
-            startSetup(st, false);
-            break;
-        case BTN_SETUP_NEXT: {
-            const bool whole = !st.setupUpdatesOnly;
-            if (!nextSetupStep(st) && whole && m_onToggleMenu) m_onToggleMenu(false);
-            break;
-        }
-        case BTN_SETUP_NAME:
-            break;
-        case BTN_SETUP_BACK:
-            previousSetupStep(st);
-            break;
-        case BTN_SETUP_CLOSE:
-            finishSetup(st);
-            if (m_onToggleMenu) m_onToggleMenu(false);
-            break;
-        case BTN_OPEN_RELEASE_PAGE:  // the player's browser, on the mod's own page
-            ShellExecuteW(nullptr, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case SET_COLLECT_SOUND:
             st.cfg.collectSound = !st.cfg.collectSound;
             if (st.cfg.collectSound) playCollectChime();  // heard when switched on
             st.saveConfig();
             break;
-        case SET_MINIMAP_BLIPS: {
-            // Off, 5, 10 or 20 game blips on the nearest uncollected markers
-            const int steps[] = {0, 5, 10, 20};
-            int at = 0;
-            for (int i = 0; i < 4; ++i) if (st.cfg.minimapBlips >= steps[i]) at = i;
-            st.cfg.minimapBlips = steps[(at + (dir >= 0 ? 1 : 3)) % 4];
-            st.saveConfig();
-            break;
-        }
-        case SET_TRACKER_CORNER:
-            // Picking a corner also drops a position set by dragging the panel.
-            if (st.cfg.trackerX < 0.0f || st.cfg.trackerY < 0.0f) {
-                st.cfg.trackerCorner = (std::clamp(st.cfg.trackerCorner, 0, 3) + (dir >= 0 ? 1 : 3)) % 4;
-            }
-            st.cfg.trackerX = st.cfg.trackerY = -1.0f;
-            st.saveConfig();
-            break;
-        case SET_SHOW_NEARBY_HUD:
-            st.cfg.showNearbyHud = !st.cfg.showNearbyHud;
-            st.saveConfig();
-            st.showToast(st.cfg.showNearbyHud
-                ? tr(st, "input.nearby_collectibles_hud_on")
-                : tr(st, "input.nearby_collectibles_hud_off"));
-            break;
         case SET_SYNC_DELAY_MINUS:
             nudgeSyncDelay(st, -1);
             break;
         case SET_SYNC_DELAY_PLUS:
-            nudgeSyncDelay(st, dir >= 0 ? 1 : -1);
+            nudgeSyncDelay(st, 1);
             break;
         case SET_AUTO_SYNC:
             st.cfg.autoSync = !st.cfg.autoSync;
             st.saveConfig();
             break;
-        case SET_ICON_STYLE:
-            st.cfg.iconStyle = (st.cfg.iconStyle + (dir >= 0 ? 1 : Config::kIconStyles - 1)) % Config::kIconStyles;
-            st.saveConfig();
-            break;
-        case SET_UI_SCALE: {
-            constexpr int n = static_cast<int>(std::size(Config::kUiScales));
-            int cur = 2;
-            for (int i = 0; i < n; ++i) if (std::fabs(st.cfg.uiScale - Config::kUiScales[i]) < 0.04f) cur = i;
-            cur = (cur + (dir >= 0 ? 1 : n - 1)) % n;
-            st.cfg.uiScale = Config::kUiScales[cur];
-            st.saveConfig();
-            break;
-        }
-        case SET_ICON_SCALE: {
-            const float vals[] = {0.75f, 1.0f, 1.25f, 1.5f};
-            int cur = 1;
-            for (int i = 0; i < 4; ++i) if (std::fabs(st.cfg.iconScale - vals[i]) < 0.1f) cur = i;
-            cur = (cur + (dir >= 0 ? 1 : 3)) % 4;
-            st.cfg.iconScale = vals[cur];
-            st.saveConfig();
-            break;
-        }
-        case SET_OVERLAY_OPACITY: {
-            const float vals[] = {0.60f, 0.78f, 0.92f, 1.0f};
-            int cur = 2;
-            for (int i = 0; i < 4; ++i) if (std::fabs(st.cfg.overlayOpacity - vals[i]) < 0.08f) cur = i;
-            cur = (cur + (dir >= 0 ? 1 : 3)) % 4;
-            st.cfg.overlayOpacity = vals[cur];
-            st.saveConfig();
-            break;
-        }
         case SET_OFFSET_X_PLUS:
-            st.cfg.offsetWx = std::clamp(st.cfg.offsetWx + (dir >= 0 ? 10.0 : -10.0), -500.0, 500.0);
+            st.cfg.offsetWx = std::clamp(st.cfg.offsetWx + 10.0, -500.0, 500.0);
             st.saveConfig();
             break;
         case SET_OFFSET_X_MINUS:
@@ -491,7 +192,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             st.saveConfig();
             break;
         case SET_OFFSET_Y_PLUS:
-            st.cfg.offsetWy = std::clamp(st.cfg.offsetWy + (dir >= 0 ? 10.0 : -10.0), -500.0, 500.0);
+            st.cfg.offsetWy = std::clamp(st.cfg.offsetWy + 10.0, -500.0, 500.0);
             st.saveConfig();
             break;
         case SET_OFFSET_Y_MINUS:
@@ -504,92 +205,52 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             st.cfg.autoSync = false;
             st.cfg.syncDelayMs = 40;
             st.saveConfig();
-            st.showToast(tr(st, "input.reset_world_offset_0_0_sync"));
             break;
         default:
             break;
     }
 }
 
-void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel,
-                                      int rowIdx, bool toggleGroupBox, int dir) {
+void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
+                                      int rowIdx, bool toggleGroupBox) {
     if (rowIdx < 0 || rowIdx >= static_cast<int>(st.menuRows.size())) return;
-    const auto row = st.menuRows[rowIdx];
+    const auto& row = st.menuRows[rowIdx];
+    auto& ds = st.data.mapgenie;
 
-    if (row.kind == MenuListRow::Kind::Section) {
-        st.settingsOpen[row.groupIdx] = !st.settingsOpen[row.groupIdx];
-        st.keyCapture = -1;
-    } else if (row.kind == MenuListRow::Kind::Group) {
-        auto& ds = st.data.datasetFor(row.source);
+    if (row.kind == MenuListRow::Kind::Group) {
         if (toggleGroupBox) {
-            ds.toggleGroup(row.groupIdx, st.cfg.gamePins ? st.cfg.pinMode : -1);
+            ds.toggleGroup(row.groupIdx, st.cfg.pinMode);
             st.saveFilters();
-        }
-        else ds.groups[row.groupIdx].expanded = !ds.groups[row.groupIdx].expanded;
-    } else if (row.kind == MenuListRow::Kind::Category) {
-        auto& ds = st.data.datasetFor(row.source);
-        if (row.catIdx >= 0 && row.catIdx < static_cast<int>(ds.categories.size())) {
-            ds.categories[row.catIdx].enabled = !ds.categories[row.catIdx].enabled;
-            st.saveFilters();
-        }
-    } else if (row.kind == MenuListRow::Kind::SearchResult) {
-        if (const Marker* m = st.data.getMarker(row.markerRef)) {
-            auto& ds = st.data.datasetFor(row.source);
-            if (m->catIndex >= 0 && m->catIndex < static_cast<int>(ds.categories.size())) {
-                if (!ds.categories[m->catIndex].enabled || st.progressFocus >= 0) {
-                    st.endProgressFocus();
-                    ds.categories[m->catIndex].enabled = true;
-                    st.saveFilters();
-                }
-            }
-            st.pinnedMarker = row.markerRef;
-            st.detailScroll = 0.0f;
-            st.showToast(tr(st, "input.pinned") + m->displayTitle() +
-                         tr(st, "input.view_details_on_right_or_press"), 2.5);
-        }
-    } else if (row.kind == MenuListRow::Kind::ProgressItem) {
-        if (st.progressFocus == row.progressIdx) {
-            st.endProgressFocus();
-            st.showToast(tr(st, "input.progress_filters_back"));
-        } else if (st.startProgressFocus(row.progressIdx)) {
-            const auto& line = progressLines()[row.progressIdx];
-            const auto n = st.progressMarkers(line);
-            wchar_t buf[200];
-            std::swprintf(buf, 200, tr(st, "input.progress_left_d"), n.total - n.collected);
-            st.showToast(std::wstring(tr(st, line.textKey)) + buf, 4.0);
         } else {
-            st.showToast(tr(st, "input.progress_no_marker"), 3.0);
+            ds.groups[row.groupIdx].expanded = !ds.groups[row.groupIdx].expanded;
         }
-    } else if (row.kind == MenuListRow::Kind::SettingItem) {
-        executeButton(st, bridge, tel, row.settingId, dir);
+    } else if (row.kind == MenuListRow::Kind::Category) {
+        auto& category = ds.categories[row.catIdx];
+        category.enabled = !category.enabled;
+        st.saveFilters();
+    } else if (row.settingId != SET_SYNC_DELAY_PLUS && row.settingId != SET_OFFSET_X_PLUS &&
+               row.settingId != SET_OFFSET_Y_PLUS) {
+        executeButton(st, bridge, row.settingId);
     }
 }
 
 void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel,
                                   HWND gameHwnd, float dpi, double dt) {
     st.animTime += dt;
-    if (st.toastTimer > 0.0) st.toastTimer = std::max(0.0, st.toastTimer - dt);
 
     // 1. Handle keyboard requests queued from ViceHook keyboard handler
-    if (bridge.toggleMenuRequested.exchange(false) &&
+    const bool hotkeysEnabled = !st.hotkeysSuppressed();
+    if (bridge.toggleMenuRequested.exchange(false) && hotkeysEnabled &&
         m_waysMenu.take(KeyWays::ViceHook, st.animTime)) {
-        if (st.menuOpen) finishSetup(st);
         if (m_onToggleMenu) m_onToggleMenu(!st.menuOpen);
     }
-    if (bridge.toggleOverlayRequested.exchange(false) &&
+    if (bridge.toggleOverlayRequested.exchange(false) && hotkeysEnabled &&
         m_waysOverlay.take(KeyWays::ViceHook, st.animTime)) {
-        executeButton(st, bridge, tel, SET_OVERLAY_ENABLED);
+        executeButton(st, bridge, SET_OVERLAY_ENABLED);
     }
-    if (bridge.quickCollectRequested.exchange(false) && st.nativeMap.active && !st.menuOpen &&
-        m_waysCollect.take(KeyWays::ViceHook, st.animTime)) {
-        performQuickCollect(st);
-    }
-    if (bridge.quickSourceRequested.exchange(false) && st.nativeMap.active && !st.menuOpen) {
-        int next = (static_cast<int>(st.cfg.source) + 1) % 3;
-        executeButton(st, bridge, tel, BTN_SRC_GAMERSKY + next);
-    }
+    const bool hookCollect = bridge.quickCollectRequested.exchange(false);
     int syncSteps = bridge.syncDelayNudge.exchange(0);
-    if (syncSteps != 0 && st.nativeMap.active && !st.menuOpen && m_waysSync.take(KeyWays::ViceHook, st.animTime)) {
+    if (syncSteps != 0 && hotkeysEnabled && st.nativeMap.active && !st.menuOpen && m_waysSync.take(KeyWays::ViceHook, st.animTime)) {
         nudgeSyncDelay(st, syncSteps);
     }
 
@@ -645,15 +306,15 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         const bool overMap = cursorValid && st.mouseX >= 0.0f && st.mouseX < st.viewW &&
                              st.mouseY >= 0.0f && st.mouseY < st.viewH;
         MarkerRef picked = overMap ? pickProjectedPin(st.visiblePins, st.mouseX, st.mouseY) : MarkerRef{};
-        const Marker* marker = st.cfg.gamePins ? st.data.getMarker(picked) : nullptr;
+        const Marker* marker = st.data.getMarker(picked);
         if (marker && !st.liveGamePinIds.contains(marker->id)) picked = {};
         if (picked != st.hoveredMarker) {
             st.hoveredMarker = picked;
-            st.detailScroll = 0.0f;
         }
+        if (hookCollect && hotkeysEnabled && m_waysCollect.take(KeyWays::ViceHook, st.animTime)) performQuickCollect(st);
         const bool hookPress = teleportKey != 0 && teleportKey == requestedTeleportKey &&
                                m_waysTeleport.take(KeyWays::ViceHook, st.animTime);
-        if (hookPress || (ownTeleportPress && m_waysTeleport.take(KeyWays::Own, st.animTime))) {
+        if (hotkeysEnabled && (hookPress || (ownTeleportPress && m_waysTeleport.take(KeyWays::Own, st.animTime)))) {
             performTeleport(st, bridge, st.hoveredMarker);
         }
     } else if (!st.nativeMap.active || !st.cfg.overlayEnabled || tel.screenFadedOut || !ourProcFg) {
@@ -663,7 +324,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
     }
 
     // 3. Fallback keyboard edge-detection when game window is foreground and menu is closed
-    if (ourProcFg && !st.menuOpen) {
+    if (ourProcFg && !st.menuOpen && hotkeysEnabled) {
         auto keyEdge = [](UINT vk, KeyPress& key) -> bool {
             return key.pressed(vk != 0 && (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0);
         };
@@ -671,7 +332,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             if (m_onToggleMenu) m_onToggleMenu(true);
         }
         if (keyEdge(st.cfg.overlayToggleKey, m_prevOverlayKey) && m_waysOverlay.take(KeyWays::Own, st.animTime)) {
-            executeButton(st, bridge, tel, SET_OVERLAY_ENABLED);
+            executeButton(st, bridge, SET_OVERLAY_ENABLED);
         }
         if (st.nativeMap.active && keyEdge(st.cfg.quickCollectKey, m_prevCollectKey) && m_waysCollect.take(KeyWays::Own, st.animTime)) {
             performQuickCollect(st);
@@ -690,7 +351,6 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
 
 void InputController::endCapture(OverlayAppState& st) {
     st.keyCapture = -1;
-    st.toastTimer = 0.0;
     st.keyQuietUntil = st.animTime + 0.4;  // the same press may still come through ViceHook
 }
 
@@ -706,19 +366,19 @@ void InputController::captureKey(OverlayAppState& st, UINT vk) {
             return endCapture(st);
         case VK_SHIFT: case VK_CONTROL: case VK_MENU: case VK_LWIN: case VK_RWIN: case VK_CAPITAL:
         case VK_RETURN: case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
-        case VK_OEM_2: case VK_OEM_4: case VK_OEM_6:  // search and delay
+        case VK_OEM_4: case VK_OEM_6:  // motion sync
             break;
         default:
             for (int i = 0; i < kKeyActions; ++i) {
                 if (i == st.keyCapture || st.cfg.key(static_cast<KeyAction>(i)) != vk) continue;
-                st.showToast(tr(st, "input.key_used"), 4.0);
+                st.keyCaptureHint = "input.key_used";
                 return;
             }
             st.cfg.setKey(action, vk);
             st.saveConfig();
             return endCapture(st);
     }
-    st.showToast(tr(st, "input.key_refused"), 4.0);
+    st.keyCaptureHint = "input.key_refused";
 }
 
 void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
@@ -731,27 +391,12 @@ void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
                           rect.right - rect.left, rect.bottom - rect.top, st.popupPreviewMargin);
         return;
     }
-    if (m_draggedPanel == DraggedPanel::Tracker) {
-        st.cfg.trackerX = std::max(0.0f, x - m_dragOffsetX);
-        st.cfg.trackerY = std::max(0.0f, y - m_dragOffsetY);
-        return;
-    }
-
-    if (st.nativeMap.active && !ptInRect(st.menuRect, x, y) &&
-        !(st.activeDetailMarker().valid() && ptInRect(st.detailRect, x, y))) {
-        MarkerRef picked = pickProjectedPin(st.visiblePins, x, y);
-        if (picked != st.hoveredMarker) {
-            st.hoveredMarker = picked;
-            st.detailScroll = 0.0f;
-        }
-    }
 }
 
-void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, float x, float y) {
+void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y) {
     st.mouseX = x;
     st.mouseY = y;
-    st.searchFocused = false;
-    st.keyCapture = -1;
+    if (st.keyCapture >= 0) endCapture(st);
 
     if (overPopupPreview(st, x, y)) {
         m_draggedPanel = DraggedPanel::Popup;
@@ -762,68 +407,27 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 
     for (const auto& btn : st.buttons) {
         if (ptInRect(btn.rect, x, y)) {
-            executeButton(st, bridge, tel, btn.id, +1);
+            executeButton(st, bridge, btn.id);
             return;
         }
-    }
-
-    if (st.setupOpen) st.setupNaming = false;
-    if (st.setupOpen) return;  // a click beside the guide does not lose it
-
-    st.presetDeleteArmed = -1;
-
-    if (st.trackerRect.right > st.trackerRect.left && ptInRect(st.trackerRect, x, y) &&
-        !ptInRect(st.menuRect, x, y)) {
-        m_draggedPanel = DraggedPanel::Tracker;
-        m_dragOffsetX = x - st.trackerRect.left;
-        m_dragOffsetY = y - st.trackerRect.top;
-        return;
-    }
-
-    if (st.activeDetailMarker().valid() && ptInRect(st.detailRect, x, y)) {
-        return;
     }
 
     if (ptInRect(st.listRect, x, y)) {
         float relY = (y - st.listRect.top) + st.listScroll;
         int rowIdx = static_cast<int>(relY / st.listRowHeight);
         if (rowIdx >= 0 && rowIdx < static_cast<int>(st.menuRows.size())) {
-            st.listCursor = rowIdx;
             const auto& row = st.menuRows[rowIdx];
             bool clickedGroupBadge = (row.kind == MenuListRow::Kind::Group && x >= st.groupToggleLeft);
-            activateMenuRow(st, bridge, tel, rowIdx, clickedGroupBadge, +1);
+            activateMenuRow(st, bridge, rowIdx, clickedGroupBadge);
         }
         return;
     }
 
-    if (ptInRect(st.menuRect, x, y)) {
-        return;
-    }
-
-    if (st.nativeMap.active) {
-        MarkerRef picked = pickProjectedPin(st.visiblePins, x, y, 22.0f);
-        if (picked.valid()) {
-            st.pinnedMarker = picked;
-            st.detailScroll = 0.0f;
-            return;
-        }
-        if (st.pinnedMarker.valid()) {  // the empty map lets the pinned marker go first, then closes the menu
-            st.pinnedMarker = {};
-            st.detailScroll = 0.0f;
-            return;
-        }
-    }
-
-    if (m_onToggleMenu) m_onToggleMenu(false);
+    if (!ptInRect(st.menuRect, x, y) && m_onToggleMenu) m_onToggleMenu(false);
 }
 
 void InputController::onLButtonUp(OverlayAppState& st) {
     if (!draggingPanel()) return;
-    if (m_draggedPanel == DraggedPanel::Tracker) {
-        // Store the position as drawn (the renderer keeps the panel inside the view).
-        st.cfg.trackerX = st.trackerRect.left;
-        st.cfg.trackerY = st.trackerRect.top;
-    }
     m_draggedPanel = DraggedPanel::None;
     st.saveConfig();
 }
@@ -833,131 +437,22 @@ void InputController::onMouseWheel(OverlayAppState& st, float x, float y, int de
 
     if (overPopupPreview(st, x, y)) return;
 
-    if (st.activeDetailMarker().valid() && ptInRect(st.detailRect, x, y)) {
-        st.detailScroll = std::max(0.0f, st.detailScroll - notches * 44.0f);
-        return;
-    }
     if (ptInRect(st.menuRect, x, y)) {
-        const float wheelStep = st.cfg.gamePins ? st.listRowHeight * 2.0f : 68.0f;
+        const float wheelStep = st.listRowHeight * 2.0f;
         st.listScroll = std::clamp(st.listScroll - notches * wheelStep, 0.0f, std::max(0.0f, st.listMaxScroll));
     }
 }
 
-void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, WPARAM vk) {
+void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, WPARAM vk) {
     if (st.keyCapture >= 0) return captureKey(st, static_cast<UINT>(vk));
-    if (st.setupOpen && st.setupNaming) {  // every key belongs to the name
-        if (vk == VK_ESCAPE || vk == VK_RETURN) st.setupNaming = false;
-        else if (vk == VK_BACK && !st.setupFilterName.empty()) {
-            const bool pair = IS_LOW_SURROGATE(st.setupFilterName.back());
-            st.setupFilterName.pop_back();
-            if (pair && !st.setupFilterName.empty()) st.setupFilterName.pop_back();
-        }
-        return;
-    }
-    if (st.setupOpen) {
-        if (vk == VK_ESCAPE || (st.cfg.menuKey != 0 && vk == st.cfg.menuKey)) executeButton(st, bridge, tel, BTN_SETUP_CLOSE);
-        else if (vk == VK_RETURN || vk == VK_RIGHT) executeButton(st, bridge, tel, BTN_SETUP_NEXT);
-        else if (vk == VK_LEFT || vk == VK_BACK) executeButton(st, bridge, tel, BTN_SETUP_BACK);
-        else if (vk == VK_DOWN) moveSetupChoice(st, 1);
-        else if (vk == VK_UP) moveSetupChoice(st, -1);
-        return;
-    }
-    if (st.presetNaming) {  // every key belongs to the name, the menu key included
-        if (vk == VK_ESCAPE) st.leavePresetEditing();
-        else if (vk == VK_RETURN) saveNamedPreset(st);
-        else if (vk == VK_BACK && !st.presetName.empty()) {
-            const bool pair = IS_LOW_SURROGATE(st.presetName.back());
-            st.presetName.pop_back();
-            if (pair && !st.presetName.empty()) st.presetName.pop_back();
-        }
-        return;
-    }
-    if (st.searchFocused) {
-        if (vk == VK_ESCAPE) {
-            st.searchFocused = false;
-            return;
-        }
-        if (vk == VK_RETURN) {
-            st.searchFocused = false;
-            if (!st.searchResults.empty()) {
-                activateMenuRow(st, bridge, tel, 0, false, +1);
-            }
-            return;
-        }
-        if (vk == VK_BACK && !st.searchW.empty()) {
-            st.searchW.pop_back();
-            st.searchDirty = true;
-            st.listScroll = 0.0f;
-            return;
-        }
-        if (vk == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) {
-            if (OpenClipboard(nullptr)) {
-                if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
-                    if (const wchar_t* txt = static_cast<const wchar_t*>(GlobalLock(h))) {
-                        for (const wchar_t* p = txt; *p && st.searchW.size() < 48; ++p) {
-                            if (*p >= 32 && *p != 127) st.searchW.push_back(*p);
-                        }
-                        GlobalUnlock(h);
-                        st.searchDirty = true;
-                        st.listScroll = 0.0f;
-                    }
-                }
-                CloseClipboard();
-            }
-            return;
-        }
-        return;
-    }
-
+    if (st.animTime < st.keyQuietUntil) return;
     if (vk == VK_ESCAPE || (st.cfg.menuKey != 0 && vk == st.cfg.menuKey)) {
         if (vk != VK_ESCAPE && !m_waysMenu.take(KeyWays::Own, st.animTime)) return;
         if (m_onToggleMenu) m_onToggleMenu(false);
-        return;
-    }
-    if (st.cfg.overlayToggleKey != 0 && vk == st.cfg.overlayToggleKey) {
-        executeButton(st, bridge, tel, SET_OVERLAY_ENABLED);
-        return;
-    }
-    const auto is = [&](KeyAction a) { return st.cfg.key(a) != 0 && vk == st.cfg.key(a); };
-    if (vk == VK_OEM_2 || (vk == 'F' && (GetKeyState(VK_CONTROL) & 0x8000))) {
-        st.activeTab = MenuTab::Search;
-        st.searchFocused = true;
-    } else if (vk == VK_OEM_4) {
-        nudgeSyncDelay(st, -1);
-    } else if (vk == VK_OEM_6) {
-        nudgeSyncDelay(st, +1);
-    } else if (is(KeyAction::Source)) {
-        int next = (static_cast<int>(st.cfg.source) + 1) % 3;
-        executeButton(st, bridge, tel, BTN_SRC_GAMERSKY + next);
-    } else if (is(KeyAction::Collect)) {
-        if (st.activeDetailMarker().valid()) performQuickCollect(st);
-    } else if (is(KeyAction::Teleport)) {
-        if (!st.cfg.gamePins && st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut &&
-            !ptInRect(st.menuRect, st.mouseX, st.mouseY) &&
-            !(st.activeDetailMarker().valid() && ptInRect(st.detailRect, st.mouseX, st.mouseY))) {
-            const auto target = pickProjectedPin(st.visiblePins, st.mouseX, st.mouseY);
-            performTeleport(st, bridge, target);
-        }
-    } else if (vk == 'H') {
-        executeButton(st, bridge, tel, BTN_HIDE_COLLECTED);
-    }
-}
-
-void InputController::onChar(OverlayAppState& st, wchar_t ch) {
-    if (ch < 32 || ch == 127) return;
-    if (st.setupOpen) {
-        if (st.setupNaming && st.setupFilterName.size() < MapDataStore::kMaxPresetName) st.setupFilterName.push_back(ch);
-        return;
-    }
-    if (st.presetNaming) {
-        if (st.presetName.size() < MapDataStore::kMaxPresetName) st.presetName.push_back(ch);
-        return;
-    }
-    if (!st.searchFocused) return;
-    if (st.searchW.size() < 48) {
-        st.searchW.push_back(ch);
-        st.searchDirty = true;
-        st.listScroll = 0.0f;
+    } else if (st.cfg.overlayToggleKey != 0 && vk == st.cfg.overlayToggleKey) {
+        if (m_waysOverlay.take(KeyWays::Own, st.animTime)) executeButton(st, bridge, SET_OVERLAY_ENABLED);
+    } else if (vk == VK_OEM_4 || vk == VK_OEM_6) {
+        if (m_waysSync.take(KeyWays::Own, st.animTime)) nudgeSyncDelay(st, vk == VK_OEM_4 ? -1 : 1);
     }
 }
 

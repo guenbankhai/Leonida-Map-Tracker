@@ -19,14 +19,13 @@ inline bool trueKeysUses(UINT vk, bool onMap) {
     return (onMap ? map : elsewhere).find(static_cast<char>(vk)) != std::string_view::npos;
 }
 
-// "N, C, TAB": this mod's keys that TrueKeys uses at the same moment, empty when there is none
+// "N, C": this mod's keys that TrueKeys uses at the same moment, empty when there is none
 inline std::string keysSharedWithTrueKeys(const Config& cfg) {
     const struct { UINT vk; const std::string& name; bool mapOnly; } keys[] = {
         {cfg.menuKey, cfg.menuKeyName, false},
         {cfg.overlayToggleKey, cfg.overlayToggleKeyName, false},
         {cfg.quickCollectKey, cfg.quickCollectKeyName, true},
         {cfg.quickTeleportKey, cfg.quickTeleportKeyName, true},
-        {cfg.quickSourceKey, cfg.quickSourceKeyName, true},
     };
     std::string out;
     for (const auto& key : keys) {

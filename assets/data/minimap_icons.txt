@@ -1,19 +1,7 @@
-# Minimap blip look per map category or group (Leonida-Map-Tracker).
-# One rule per line:  <style> <sprite or -> <MapGenie category or group name>
-# A category rule wins over its group's rule; anything else keeps the default style
-# (minimap_blip_style in LeonidaNativeMap.ini) and its own icon.
-# Sprites known to exist: blip_weapon_pistol blip_cash blip_car blip_boat blip_plane blip_lock
-# blip_emoji_skull blip_wanted_star blip_objective blip_npc blip_taxi blip_van, and the emojis
-# blip_emoji_camera blip_emoji_money blip_emoji_fire blip_emoji_heart blip_emoji_star
-# blip_emoji_eyes (catalog round 2), blip_emoji_diamond blip_emoji_gun blip_emoji_bomb
-# blip_emoji_party blip_emoji_poop blip_emoji_100 blip_emoji_thumbs_up (round 3), blip_emoji_sunglasses (round 6). A name that does not exist gives an invisible blip. Others: see
-# minimap_catalog.txt and minimap_blip_catalog=1.
-
-# Text of the game's card when its map selector is on a blip: "label <kind or *> item|0xHEX"
-# (kinds of game_items.txt: k weapon kit, g gang location, c collectible). The weapon kits' ids
-# are keys of the game's text (their names); 0x33E2E9FD is the text "Pick-up".
-label k item
-label * 0x33E2E9FD
+# Fallback for game pins without a custom MapGenie sprite.
+# One rule per line: <style> <sprite or -> <MapGenie category or group name>
+# A category rule wins over the group rule. Otherwise the pin uses the default
+# style from minimap_blip_style in LeonidaNativeMap.ini and its built-in icon.
 
 # Exact icons
 blip_style_pickup_weapon blip_weapon_pistol Unique Weapon Variant
