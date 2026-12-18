@@ -219,6 +219,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             statProbe = parseBool(v, false);
         } else if (k == "minimap_blip_catalog") {
             minimapBlipCatalog = parseBool(v, false);
+        } else if (k == "blip_probe") {
+            blipProbe = parseBool(v, false);
         } else if (k == "game_sync") {
             gameSync = parseBool(v, true);
         } else if (k == "tracker_x") {
@@ -308,6 +310,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     if (minimapBlipCatalog) f << "minimap_blip_catalog=1\n";
     if (overlayCopy) f << "overlay_copy=1\n";
     if (statProbe) f << "stat_probe=1\n";
+    if (blipProbe) f << "blip_probe=1\n";
     if (cursorProbe) f << "cursor_probe=" << cursorProbe << "\n";
     f << "tracker_x=" << trackerX << "\n";
     f << "tracker_y=" << trackerY << "\n";

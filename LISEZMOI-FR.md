@@ -293,6 +293,7 @@ Désactivés par défaut, à activer dans `LeonidaNativeMap.ini` le temps d'une 
 | `minimap_blip_catalog=1` | pose une fois les noms de `data/minimap_catalog.txt` autour du joueur, pendant cinq minutes, pour savoir quelles icônes existent |
 | `cursor_probe=1` | dessine sur la grande carte le centre de la carte (cyan) et le point visé (magenta), qui est sous le sélecteur de la manette |
 | `cursor_probe=2` | en plus, relève dans `cursor_probe.txt` ce qui change dans les objets de la carte |
+| `blip_probe=1` | lit, sans rien modifier, les repères du jeu lui-même (style, icône, catégorie, position) dans sa table de repères, 30 s après l'arrivée du joueur puis après chaque pause (carte), 5 fois au plus, et écrit `blip_probe.txt` avec la catégorie MapGenie la plus proche (60 m au plus) et un résumé par style, icône et catégorie |
 | `stat_probe=1` | lit une fois les statistiques du jeu listées dans `data/stat_probe.txt` (cascades, points de méditation, compteurs ; fichier produit par `scripts/make_stat_probe.py --save-garage <checkout>`) et écrit les réponses dans `stat_probe_results.txt`, avec un résumé par famille dans `ViceHook.log`. Relit ensuite toutes les cinq secondes les activités (lignes `act.` : courses, défis, drones, stands de tir, distributeurs, labos) et ajoute chaque changement à `stat_watch.txt`, avec la position et le trajet du joueur. Rien n'est coché |
 | fichier `probe_names.txt` | interroge le jeu sur chaque nom ou code (`0x…`) et écrit ses réponses dans `probe_results.txt` |
 
