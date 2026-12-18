@@ -261,9 +261,6 @@ struct SharedBridge {
         foundHashes.clear();
     }
 
-    // The game's 100% checklist, read by the script thread for the menu
-
-
     void updateTelemetry(const PlayerTelemetry& t) {
         std::lock_guard<std::mutex> lk(telemetryMtx);
         telemetry = t;

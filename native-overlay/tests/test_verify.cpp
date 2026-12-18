@@ -439,6 +439,7 @@ int main(int argc, char** argv) {
         CHECK(lmap::pickProjectedPin(pins, 112.0f, 200.0f) == ref);
         CHECK(!lmap::pickProjectedPin(pins, 113.0f, 200.0f).valid());
 
+        CHECK(lmap::repeatsWhileHeld(VK_OEM_4) && lmap::repeatsWhileHeld(VK_OEM_6));
         lmap::KeyPress key;
         lmap::TeleportGate gate;
         const auto press = [&](bool down, uint64_t nowMs) { return key.pressed(down) && gate.accept(nowMs); };
@@ -1167,7 +1168,7 @@ int main(int argc, char** argv) {
             CHECK(files >= 1);
         }
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
-        std::printf("[PASS] French MapGenie card, original text, search, and progress key\n");
+        std::printf("[PASS] French MapGenie details, original text, and progress key\n");
         std::printf("[PASS] Marker texts per language: 1.4 French unchanged, live switch, English fallback\n");
     }
     {
@@ -1384,7 +1385,7 @@ int main(int argc, char** argv) {
                     "blip_emoji_heart", "blip_emoji_star", "blip_emoji_eyes", "blip_emoji_diamond", "blip_emoji_gun",
                     "blip_emoji_party", "blip_emoji_poop", "blip_emoji_sunglasses"};
                 for (const auto& rule : iconRules.rules()) CHECK(seen.count(rule.sprite) == 1);
-                std::printf("[PASS] Fallback game pin icons: own icons of 1.14, only sprites seen in game\n");
+                std::printf("[PASS] Fallback game pin icons: category and group rules, known game sprites\n");
             }
             for (const auto& rule : iconRules.rules()) {
                 bool named = false;
@@ -1989,13 +1990,14 @@ int main(int argc, char** argv) {
 
     {
         // The key that closes the menu is still held at the next look: not a new press
+        CHECK(lmap::repeatsWhileHeld(VK_OEM_4) && lmap::repeatsWhileHeld(VK_OEM_6));
         lmap::KeyPress key;
         CHECK(!key.pressed(false) && key.pressed(true) && !key.pressed(true));
         key.ignoreHeld();  // the menu was open
         CHECK(!key.pressed(true) && !key.pressed(true) && !key.pressed(false) && key.pressed(true));
         key.ignoreHeld();
         CHECK(!key.pressed(false) && key.pressed(true));  // released before the menu closed
-        CHECK(!lmap::repeatsWhileHeld('N') && !lmap::repeatsWhileHeld(VK_ESCAPE) && lmap::repeatsWhileHeld(VK_BACK));
+        CHECK(!lmap::repeatsWhileHeld('N') && !lmap::repeatsWhileHeld(VK_ESCAPE) && !lmap::repeatsWhileHeld(VK_BACK));
         // One press seen by both ways, in either order, counts once; the next press counts again
         lmap::KeyWays ways;
         using W = lmap::KeyWays;
