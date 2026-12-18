@@ -1153,9 +1153,9 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
             label(std::to_wstring(cat.collectedCount) + L"/" + std::to_wstring(cat.totalCount),
                   valueRight - 80.0f, valueRight, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
         } else {
-            const char* key = "ui.hide_collected_markers";
-            bool on = st.cfg.hideCollected;
-            std::wstring value = tr(st, on ? "ui.on_2" : "ui.off");
+            const char* key = "pins.collected_display";
+            bool on = st.cfg.collectedDisplay == CollectedDisplay::Dim;
+            std::wstring value = tr(st, on ? "pins.collected_display.dim" : "pins.collected_display.hide");
             if (row.settingId == SET_TELEPORT_KEY) {
                 key = "pins.teleport_key";
                 on = st.cfg.quickTeleportKey != 0;

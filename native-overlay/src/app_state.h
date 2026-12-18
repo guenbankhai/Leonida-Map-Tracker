@@ -105,6 +105,7 @@ enum ButtonId : int {
     SET_UI_SCALE = 64,  // size of the menu, card, tracker and messages
     SET_TELEPORT_KEY = 65,  // game pins: the teleport key on (G) or off
     SET_PIN_INFO = 66,
+    SET_COLLECTED_DISPLAY = 67,
     BTN_PIN_MODE_0 = 190,   // game pins: one for each pin mode
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
@@ -397,7 +398,7 @@ struct OverlayAppState {
                     menuRows.push_back(cr);
                 }
             }
-            for (int id : {SET_HIDE_COLLECTED, SET_TELEPORT_KEY, SET_PIN_INFO}) {
+            for (int id : {SET_COLLECTED_DISPLAY, SET_TELEPORT_KEY, SET_PIN_INFO}) {
                 MenuListRow r;
                 r.kind = MenuListRow::Kind::SettingItem;
                 r.settingId = id;

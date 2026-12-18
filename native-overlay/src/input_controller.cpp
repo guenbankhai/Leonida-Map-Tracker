@@ -161,6 +161,12 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         st.saveConfig();
         return;
     }
+    if (btnId == SET_COLLECTED_DISPLAY) {
+        st.cfg.collectedDisplay = st.cfg.collectedDisplay == CollectedDisplay::Dim
+            ? CollectedDisplay::Hide : CollectedDisplay::Dim;
+        st.saveConfig();
+        return;
+    }
     if (btnId == SET_PIN_INFO) {
         st.cfg.pinInfo = st.cfg.pinInfo == PinInfo::Full ? PinInfo::Simple : PinInfo::Full;
         st.saveConfig();
