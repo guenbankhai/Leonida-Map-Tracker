@@ -24,6 +24,7 @@ public:
         next.overlayEnabled = st.cfg.overlayEnabled;
         next.faded = tel.screenFadedOut;
         if (next.menu) {
+            next.mapOpen = st.nativeMap.active;
             next.config = st.configRevision;
             next.filters = st.data.filtersRevision;
             next.progress = st.data.collectedRevision;
@@ -72,7 +73,7 @@ private:
     struct Picture {
         Mat4Col camera{};
         int viewW = 0, viewH = 0, syncDelay = 0;
-        bool menu = false, faded = false, probe = false, marker = false, collected = false;
+        bool menu = false, mapOpen = false, faded = false, probe = false, marker = false, collected = false;
         bool overlayEnabled = false, popupKm = false;
         float mouseX = 0.0f, mouseY = 0.0f, markerX = 0.0f, markerY = 0.0f, popupX = 0.0f, popupY = 0.0f;
         uint64_t config = 0, filters = 0, progress = 0, markerRevision = 0;
@@ -83,7 +84,7 @@ private:
         std::string language;
 
         bool operator==(const Picture& o) const {
-            return viewW == o.viewW && viewH == o.viewH && menu == o.menu && faded == o.faded &&
+            return viewW == o.viewW && viewH == o.viewH && menu == o.menu && mapOpen == o.mapOpen && faded == o.faded &&
                    overlayEnabled == o.overlayEnabled && config == o.config && filters == o.filters &&
                    progress == o.progress && syncDelay == o.syncDelay && mouseX == o.mouseX && mouseY == o.mouseY &&
                    probe == o.probe && camera.equals(o.camera) && probeX == o.probeX && probeY == o.probeY &&

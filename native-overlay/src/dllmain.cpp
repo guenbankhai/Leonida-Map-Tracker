@@ -959,12 +959,16 @@ void scriptMain() {
         const bool waypointEvent = (loaded && lmap::workFor(lmap::GameEvent::Load).waypoint) ||
                                    (closed && closeWork.waypoint);
         const auto nowMs = GetTickCount64();
-        const bool targetSample = !mapOpen && g_bridge.targetWorldAvailable.load(std::memory_order_relaxed) &&
+        const bool menuOwnsScreen = g_bridge.menuOpen.load(std::memory_order_relaxed);
+        const bool targetSample = !mapOpen && !menuOwnsScreen &&
+                                  g_bridge.targetWorldAvailable.load(std::memory_order_relaxed) &&
                                   (targetNearby || nowMs >= nextTargetSample);
+        // Controller pause may stop the script without an M/Esc event. The full popup uses a
+        // cached position from the save-watch tick in that case.
+        const bool popupSample = checkPlayer && !mapOpen && !menuOwnsScreen &&
+                                 g_bridge.popupDistanceNeeded.load(std::memory_order_relaxed);
         const bool researchPosition = (blipProbeOn || !statProbes.empty()) && checkPlayer;
-        const bool needPosition = positionEvent || targetSample || researchPosition ||
-                                  (g_bridge.popupDistanceNeeded.load(std::memory_order_relaxed) && checkPlayer) ||
-                                  (mapCloseScanMs && mapCloseScanMs <= nowMs && !probeReading);
+        const bool needPosition = positionEvent || targetSample || popupSample || researchPosition;
         if (needPosition && playerReady && !tel.screenFadedOut) {
             const auto pos = getEntityCoords(ped, FALSE);
             tel.valid = std::isfinite(pos.x) && std::isfinite(pos.y);
@@ -1130,7 +1134,7 @@ void scriptMain() {
                                     reinterpret_cast<uint64_t>(&value)) != 0 &&
                     (value & 0xFFFFFFFFull) != 0) {
                     opReported[opCursor] = true;
-                    g_bridge.pushFound(opHashes[opCursor]);
+                    pushFoundOnce(opHashes[opCursor]);
                 }
             }
             for (; opCursor >= opHashes.size() && kitCursor < kitHashes.size() && budget.available(); ++kitCursor) {
@@ -1139,7 +1143,7 @@ void scriptMain() {
                     if (vh::invoke<int>(ID_INVENTORY_GET_ITEM_COUNT, static_cast<uint64_t>(inventoryIds[i]),
                                         static_cast<uint64_t>(kitHashes[kitCursor]), static_cast<uint64_t>(0)) > 0) {
                         kitReported[kitCursor] = true;
-                        g_bridge.pushFound(kitHashes[kitCursor]);
+                        pushFoundOnce(kitHashes[kitCursor]);
                         break;
                     }
                 }

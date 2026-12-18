@@ -193,7 +193,6 @@ struct SharedBridge {
         double wy = 0.0;
         uint32_t style = 0;   // style hash, 0: the default style
         uint32_t sprite = 0;  // sprite hash, 0: the style's own icon
-        int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
         int64_t mapGenieId = 0;  // marker represented by a pause-map pin
         bool dimmed = false;  // a collected game pin
@@ -296,13 +295,6 @@ struct SharedBridge {
     // Acknowledged pause-map pins, including those still on the open map after a filter change.
     std::unordered_set<int64_t> liveMapGenieIds;
     uint64_t liveMapGenieVersion = 0;
-
-    void setLiveMapGenieIds(std::unordered_set<int64_t>&& ids) {
-        std::lock_guard<std::mutex> lk(gamePinsMtx);
-        if (liveMapGenieIds == ids) return;
-        liveMapGenieIds = std::move(ids);
-        ++liveMapGenieVersion;
-    }
 
     void changeLiveMapGenieIds(const std::vector<int64_t>& added, const std::vector<int64_t>& removed) {
         std::lock_guard lock(gamePinsMtx);

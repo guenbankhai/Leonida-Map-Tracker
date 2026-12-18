@@ -611,6 +611,7 @@ void OverlayWindow::threadMain() {
         m_bridge->gameItems = items;
         for (const auto& [sprite, category] : categoriesBySprite) m_bridge->serviceSprites.insert(sprite);
         m_bridge->targetMarkerEnabled.store(m_state.cfg.targetMarker && m_state.cfg.overlayEnabled);
+        m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled);
         m_bridge->startupReady.store(true, std::memory_order_release);
     }
     if (trueKeysIn(possibleGameDirs())) {
@@ -1075,7 +1076,6 @@ void OverlayWindow::threadMain() {
                     } else if (const auto* rule = iconRules.match(category.name, candidate.group ? candidate.group->name : "")) {
                         target.style = rule->styleHash;
                         target.sprite = rule->spriteHash;
-                        target.rule = static_cast<int>(rule - iconRules.rules().data());
                     }
                     targets.push_back(target);
                 }
@@ -1090,6 +1090,8 @@ void OverlayWindow::threadMain() {
             if (publishedConfig != m_state.configRevision) {
                 publishedConfig = m_state.configRevision;
                 m_bridge->publishHotkeys(m_state.cfg);
+                m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled,
+                                                    std::memory_order_relaxed);
             }
             m_bridge->bindingKey.store(m_state.hotkeysSuppressed(), std::memory_order_release);
             const bool pinsChanged = mapOpen && m_bridge->takeLiveMapGenieIds(liveMapGenieVersion, m_state.liveGamePinIds);
@@ -1114,8 +1116,6 @@ void OverlayWindow::threadMain() {
                 m_state.visiblePins.clear();
             }
             m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
-            m_bridge->popupDistanceNeeded.store(mapOpen && !m_state.menuOpen &&
-                m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled, std::memory_order_relaxed);
         }
 
         if (pictureBeforeInput != overlayHasPicture(m_state, m_screenFaded)) syncToGameWindow();
