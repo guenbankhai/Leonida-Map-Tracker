@@ -265,10 +265,10 @@ int main(int argc, char** argv) {
             CHECK(lmap::formatSpecs(fr.entries.at(def.key)) == lmap::formatSpecs(def.en));
             if (zh.entries.count(def.key)) CHECK(lmap::formatSpecs(zh.entries.at(def.key)) == lmap::formatSpecs(def.en));
         }
-        const auto snapshot = std::filesystem::current_path() / "native-overlay" / "tests" / "data" / "ui_texts_1.4.tsv";
+        const auto snapshot = assetsDir.parent_path() / "native-overlay" / "tests" / "data" / "ui_texts_1.4.tsv";
         std::ifstream tsv(snapshot, std::ios::binary);
         if (!tsv.is_open()) {
-            std::printf("[SKIP] Interface texts of 1.4: %s not found (run from the repository root)\n",
+            std::printf("[SKIP] Interface texts of 1.4: %s not found beside the assets folder\n",
                         snapshot.string().c_str());
         } else {
             auto unescapeTsv = [](const std::string& s) {
@@ -1093,12 +1093,12 @@ int main(int argc, char** argv) {
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
         CHECK(otis->displayTitle() == L"Otis Adams – Bleu sarcelle");
         CHECK(otis->displayDescription().find(L"chaise noire") != std::wstring::npos);
-        // Every French text of 1.4 comes back, and only those
+        // Every French text of 1.4 comes back, plus the yellow boxes added later
         {
-            std::ifstream snapFile(std::filesystem::current_path() / "native-overlay" / "tests" / "data" / "marker_texts_1.4.json",
+            std::ifstream snapFile(assetsDir.parent_path() / "native-overlay" / "tests" / "data" / "marker_texts_1.4.json",
                                std::ios::binary);
             if (!snapFile.is_open()) {
-                std::printf("[SKIP] Marker texts of 1.4: snapshot not found (run from the repository root)\n");
+                std::printf("[SKIP] Marker texts of 1.4: snapshot not found beside the assets folder\n");
             } else {
                 std::ostringstream all;
                 all << snapFile.rdbuf();
@@ -1108,6 +1108,10 @@ int main(int argc, char** argv) {
                 size_t titles = 0, descs = 0;
                 for (const auto& marker : st.data.mapgenie.markers) {
                     auto it = snapMarkers.find(std::to_string(marker.id));
+                    if (it == snapMarkers.end() && marker.catId == 10296) {
+                        CHECK(marker.wtitleLocal.starts_with(L"Coffre jaune"));
+                        continue;
+                    }
                     const std::wstring title = it == snapMarkers.end() ? L"" : lmap::MapDataStore::utf8ToWide(it->second.getString("title"));
                     const std::wstring desc = it == snapMarkers.end() ? L"" : lmap::MapDataStore::utf8ToWide(it->second.getString("desc"));
                     CHECK(marker.wtitleLocal == title && marker.wdescLocal == desc);
@@ -1123,7 +1127,8 @@ int main(int argc, char** argv) {
                 }
                 for (const auto& c : st.data.mapgenie.categories) {
                     const auto* fr = snapshot.get("categories")->get(c.name);
-                    CHECK(c.wnameLocal == (fr ? lmap::MapDataStore::utf8ToWide(fr->str) : L""));
+                    if (c.id == 10296 && !fr) CHECK(c.wnameLocal == L"Coffre jaune");
+                    else CHECK(c.wnameLocal == (fr ? lmap::MapDataStore::utf8ToWide(fr->str) : L""));
                 }
                 CHECK(names > 0);
             }

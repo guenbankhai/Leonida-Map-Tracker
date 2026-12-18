@@ -21,11 +21,15 @@ std::atomic<bool> g_device{false};
 std::atomic<int> g_attempts{0};
 std::atomic<int> g_compositionAsked{0};
 HWND g_game = nullptr;
+std::atomic<HWND> g_foreground{nullptr};
 std::mutex g_mtx;
 std::string g_notified;
 
-HWND WINAPI fakeForeground() { return g_game; }  // nothing is taken from whoever uses the computer
-BOOL WINAPI fakeSetForeground(HWND) { return TRUE; }
+HWND WINAPI fakeForeground() { return g_foreground.load(); }
+BOOL WINAPI fakeSetForeground(HWND window) {
+    g_foreground.store(window);
+    return TRUE;
+}
 
 void pumpFor(double seconds, const std::function<bool()>& until = {}) {
     const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000.0);
@@ -87,6 +91,7 @@ int main(int argc, char** argv) {
     g_game = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, -9000, -9000, 800, 450,
                              nullptr, nullptr, wc.hInstance, nullptr);
     ShowWindow(g_game, SW_SHOWNOACTIVATE);
+    g_foreground.store(g_game);
 
     lmap::SharedBridge bridge;
     lmap::PlayerTelemetry tel;
