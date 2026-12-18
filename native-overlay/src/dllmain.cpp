@@ -383,6 +383,85 @@ bool blipExists(int handle) {
 constexpr uint64_t kIsLocationRevealedInFowArea = 0x7F9AA9034D23A7FBull;
 constexpr uint32_t kFowArea = 0x36548962u;
 
+class TargetMarkerTracker {
+public:
+    void update(lmap::SharedBridge& bridge, lmap::PlayerTelemetry& tel, uint64_t mapCloses) {
+        using namespace vh::natives;
+        if (!m_available || !bridge.targetMarkerEnabled.load(std::memory_order_relaxed) ||
+            bridge.nativeMapOpen.load(std::memory_order_relaxed) || !tel.valid || tel.screenFadedOut) {
+            m_waypoint = {};
+            m_waypointDue = m_groundDue = 0;
+            m_ground.reset();
+            return;
+        }
+
+        const auto now = GetTickCount64();
+        if (now >= m_waypointDue || m_mapCloses != mapCloses) {
+            m_mapCloses = mapCloses;
+            m_waypointDue = now + 1000;
+            m_waypoint = {};
+            if (isWaypointActive()) {
+                const auto pos = getWaypointCoords();
+                if (std::isfinite(pos.x) && std::isfinite(pos.y)) m_waypoint = {pos.x, pos.y, true};
+            }
+        }
+        tel.waypoint = m_waypoint;
+        if (!m_waypoint.active) return;
+
+        uint64_t revision = 0;
+        const auto target = bridge.readTargetMarker(revision);
+        if (!target || target->waypoint != m_waypoint) return;
+        if (m_revision != revision) {
+            m_revision = revision;
+            m_groundDue = 0;
+            m_ground.reset();
+        }
+
+        constexpr double range = 150.0;
+        const double horizontal = std::hypot(target->x - tel.wx, target->y - tel.wy);
+        if (horizontal > range) return;
+
+        vh::Vector3 world{static_cast<float>(target->x), static_cast<float>(target->y), 0.0f};
+        if (target->z) {
+            world.z = static_cast<float>(*target->z);
+        } else {
+            if (now >= m_groundDue) {
+                m_groundDue = now + 1000;
+                m_ground.reset();
+                if (m_hasGround && std::isfinite(tel.wz)) {
+                    for (float lift : {2.0f, 15.0f, 45.0f}) {
+                        world.z = static_cast<float>(tel.wz) + lift;
+                        float z = 0.0f;
+                        if (getGroundZAndNormal(world, &z, nullptr) && std::isfinite(z)) {
+                            m_ground = z;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!m_ground) return;
+            world.z = *m_ground;
+        }
+
+        const double distance = std::hypot(horizontal, world.z - tel.wz);
+        if (!std::isfinite(distance) || distance > range) return;
+        float x = -1.0f, y = -1.0f;
+        if (getScreenCoordFromWorldCoord(world, &x, &y) && x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f) {
+            tel.targetMarker = {revision, x, y, static_cast<float>(distance), true};
+        }
+    }
+
+private:
+    const bool m_available = vh::nativeAvailable(vh::natives::ID_IS_WAYPOINT_ACTIVE) &&
+                             vh::nativeAvailable(vh::natives::ID_GET_WAYPOINT_COORDS) &&
+                             vh::nativeAvailable(vh::natives::ID_GET_SCREEN_COORD_FROM_WORLD_COORD);
+    const bool m_hasGround = vh::nativeAvailable(vh::natives::ID_GET_GROUND_Z_AND_NORMAL);
+    ULONGLONG m_waypointDue = 0, m_groundDue = 0;
+    uint64_t m_mapCloses = 0, m_revision = 0;
+    lmap::TargetWaypoint m_waypoint;
+    std::optional<float> m_ground;
+};
+
 void logFowProbe(std::ostream& out, const lmap::PlayerTelemetry& tel) {
     struct Point {
         const char* name;
@@ -734,6 +813,7 @@ void scriptMain() {
     uint64_t seenMapCloses = 0;
     std::string probeFow;
     bool probeFileWritten = false;
+    TargetMarkerTracker targetMarker;
 
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks;
@@ -759,6 +839,7 @@ void scriptMain() {
             tickTeleport(teleport);
         }
         if (teleport.active()) {
+            if (g_bridge.targetMarkerEnabled.load(std::memory_order_relaxed)) g_bridge.clearTargetTelemetry();
             vh::wait(0);
             continue;
         }
@@ -784,6 +865,7 @@ void scriptMain() {
             }
         }
 
+        targetMarker.update(g_bridge, tel, mapCloses);
         g_bridge.updateTelemetry(tel);
 
         // Another save may have been loaded: what it holds is asked again from the start, as at the first load

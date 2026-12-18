@@ -106,6 +106,7 @@ enum ButtonId : int {
     SET_TELEPORT_KEY = 65,  // game pins: the teleport key on (G) or off
     SET_PIN_INFO = 66,
     SET_COLLECTED_DISPLAY = 67,
+    SET_TARGET_MARKER = 68,
     BTN_PIN_MODE_0 = 190,   // game pins: one for each pin mode
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
@@ -249,9 +250,13 @@ struct OverlayAppState {
         return hover ? hoveredMarker : MarkerRef{};
     }
 
+    MarkerRef waypointTarget;
+    TargetMarkerScreen targetMarkerScreen;
+    D2D1_RECT_F targetMarkerSetting{};
+
     void markerWorldPos(const Marker& m, double& wx, double& wy) const {
-        wx = m.wx + cfg.offsetWx;
-        wy = m.wy + cfg.offsetWy;
+        wx = m.wx + (m.positionOverridden ? 0.0 : cfg.offsetWx);
+        wy = m.wy + (m.positionOverridden ? 0.0 : cfg.offsetWy);
     }
 
     void showToast(const std::wstring& msg, double seconds = 2.4) {
@@ -398,7 +403,7 @@ struct OverlayAppState {
                     menuRows.push_back(cr);
                 }
             }
-            for (int id : {SET_COLLECTED_DISPLAY, SET_TELEPORT_KEY, SET_PIN_INFO}) {
+            for (int id : {SET_COLLECTED_DISPLAY, SET_TELEPORT_KEY, SET_PIN_INFO, SET_TARGET_MARKER}) {
                 MenuListRow r;
                 r.kind = MenuListRow::Kind::SettingItem;
                 r.settingId = id;

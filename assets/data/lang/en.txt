@@ -166,6 +166,7 @@ pins.mode.services = Services
 pins.pin_info = Pin information
 pins.pin_info.full = Full
 pins.pin_info.simple = Simple
+pins.target_marker = Target item marker
 pins.collected_display = Collected items
 pins.collected_display.hide = Hide
 pins.collected_display.dim = Dim

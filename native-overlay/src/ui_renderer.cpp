@@ -199,6 +199,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     icons.setStyle(st.cfg.iconStyle);
     m_pinSprites.beginFrame();
     st.detailRect = {};
+    st.targetMarkerSetting = {};
     st.trackerRect = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 
     dc->BeginDraw();
@@ -232,6 +233,9 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
             }
         } else if (!st.menuOpen && st.cfg.showNearbyHud && tel.valid) {
             renderNearbyHud(dc, st, icons, tel);
+        }
+        if (!st.nativeMap.active && !st.menuOpen && st.targetMarkerScreen.visible) {
+            renderTargetMarker(dc, st, icons);
         }
 
         // 2. Floating Walkthrough Detail Card (shown when hovering a pin on native map OR pinning from menu)
@@ -988,8 +992,7 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
     dc->DrawText(footTxt.c_str(), static_cast<UINT32>(footTxt.size()), m_fontSmallCenter.Get(), footR, m_brush.Get());
 }
 
-// Game pins: the menu of its own. One pin mode at a time, the groups and categories of that mode, two
-// settings. The game's scripts stand still while its map is open: what changes then reaches the map
+// Game pins: the menu of its own, with the groups, categories and settings of the active pin mode. The game's scripts stand still while its map is open: what changes then reaches the map
 // once it is closed.
 void UiRenderer::drawPinText(ID2D1DeviceContext* dc, std::wstring_view label, const D2D1_RECT_F& rect,
                              IDWriteTextFormat* font, float tracking, D2D1_COLOR_F color,
@@ -1007,6 +1010,35 @@ void UiRenderer::drawPinText(ID2D1DeviceContext* dc, std::wstring_view label, co
     }
     m_brush->SetColor(color);
     dc->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), layout.Get(), m_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void UiRenderer::renderTargetMarker(ID2D1DeviceContext* dc, const OverlayAppState& st, IconAtlasManager& icons) {
+    using namespace pin_look;
+    const auto* category = st.data.getCategory(st.waypointTarget);
+    if (!category) return;
+
+    const float scale = st.viewH / referenceHeight;
+    const auto& marker = st.targetMarkerScreen;
+    const float x = marker.x * st.viewW, y = marker.y * st.viewH;
+    const float radius = (iconSize / 2.0f + 4.0f) * scale;
+    const float size = iconSize * scale;
+    m_brush->SetColor(raw(panel, panelAlpha));
+    dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius, radius), m_brush.Get());
+    m_brush->SetColor(raw(pink));
+    dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius, radius), m_brush.Get(), scale);
+    drawMapGenieIcon(dc, icons, *category, x - size / 2.0f, y - size / 2.0f, size);
+
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale));
+    constexpr float labelWidth = 78.0f, labelHeight = 25.0f, gap = 5.0f;
+    const float top = (y + radius) / scale + gap;
+    const float fitTop = top + labelHeight <= st.viewH / scale ? top : (y - radius) / scale - gap - labelHeight;
+    const float left = std::clamp(x / scale - labelWidth / 2.0f, 0.0f, std::max(0.0f, st.viewW / scale - labelWidth));
+    const auto label = D2D1::RectF(left, fitTop, left + labelWidth, fitTop + labelHeight);
+    m_brush->SetColor(raw(panel, panelAlpha));
+    dc->FillRectangle(label, m_brush.Get());
+    drawPinText(dc, std::to_wstring(std::lround(marker.distance)) + L" m", label,
+                m_pinRow.Get(), rowTracking, raw(text), DWRITE_TEXT_ALIGNMENT_CENTER);
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
 void UiRenderer::drawPinHighlight(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect) {
@@ -1164,6 +1196,13 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
                 key = "pins.pin_info";
                 on = st.cfg.pinInfo == PinInfo::Full;
                 value = tr(st, on ? "pins.pin_info.full" : "pins.pin_info.simple");
+            }
+            if (row.settingId == SET_TARGET_MARKER) {
+                const auto hit = D2D1::RectF(r.left, std::max(r.top, list.top), r.right, std::min(r.bottom, list.bottom));
+                st.targetMarkerSetting = toDip(hit);
+                label(tr(st, "pins.target_marker"), labelX, valueRight - switchWidth - switchGap, ink);
+                drawPinSwitch(dc, valueRight, mid, st.cfg.targetMarker);
+                continue;
             }
             const float valueEnd = valueRight - switchWidth - switchGap;
             const float valueStart = valueEnd - 112.0f;

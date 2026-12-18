@@ -144,6 +144,7 @@ constexpr uint64_t ID_HAS_COLLISION_LOADED_AROUND_ENT   = 0xAD4630A3414E9FF6ull;
 constexpr uint64_t ID_GET_GROUND_Z_AND_NORMAL           = 0x9CE61954D5D63565ull;
 constexpr uint64_t ID_SET_ENTITY_VELOCITY               = 0x91692E90E3664484ull;  // (Entity, Vector3)
 constexpr uint64_t ID_GET_WATER_HEIGHT_NO_WAVES         = 0x5D9D3FC0230C96F5ull;  // (Vector3, float*) -> BOOL
+constexpr uint64_t ID_GET_SCREEN_COORD_FROM_WORLD_COORD = 0x3374F13934AF2850ull;
 constexpr uint64_t ID_IS_WAYPOINT_ACTIVE                = 0x3954A11BDFD4E440ull;
 constexpr uint64_t ID_GET_WAYPOINT_COORDS               = 0x3C0878C4D64CF2F8ull;
 constexpr uint64_t ID_SET_WAYPOINT_OFF                  = 0xFDF2CBC60573BE17ull;
@@ -203,6 +204,9 @@ inline BOOL getGroundZAndNormal(Vector3 pos, float* outZ, Vector3* outNormal) {
     if (outZ) *outZ = z[0];
     if (outNormal) *outNormal = normal;
     return found;
+}
+inline bool getScreenCoordFromWorldCoord(Vector3 world, float* x, float* y) {
+    return invoke<bool>(ID_GET_SCREEN_COORD_FROM_WORLD_COORD, world, x, y);
 }
 inline BOOL isWaypointActive() { return invoke<BOOL>(ID_IS_WAYPOINT_ACTIVE); }
 inline Vector3 getWaypointCoords() { return invoke<Vector3>(ID_GET_WAYPOINT_COORDS); }

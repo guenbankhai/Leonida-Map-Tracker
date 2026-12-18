@@ -166,6 +166,7 @@ pins.mode.services = Services
 pins.pin_info = Infos du repère
 pins.pin_info.full = Détaillé
 pins.pin_info.simple = Simple
+pins.target_marker = Marqueur de l’objet ciblé
 pins.collected_display = Objets collectés
 pins.collected_display.hide = Masquer
 pins.collected_display.dim = Atténuer
