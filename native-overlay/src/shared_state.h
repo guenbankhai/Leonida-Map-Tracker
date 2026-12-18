@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -12,8 +13,8 @@
 #include <vector>
 #include "blip_probe.h"
 #include "config.h"
+#include "event_work.h"
 #include "perf_log.h"
-#include <memory>
 #include "game_sync.h"
 #include "teleport_plan.h"
 
@@ -59,8 +60,6 @@ struct TeleportRequest {
     std::string failedText;  // no ground found, the player is back where they were
 };
 
-class GameItemMap;
-
 struct SharedBridge {
     struct OverlayWake {
         HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -104,6 +103,7 @@ struct SharedBridge {
 
     std::mutex tpMtx;
     TeleportRequest tpReq;
+    std::atomic<bool> teleportPending{false};
     TeleportGate tpGate;  // guarded by tpMtx, including while the script is landing
 
     std::atomic<bool> menuOpen{false};
@@ -245,26 +245,51 @@ struct SharedBridge {
         if (pinIconMade != 0) out = pinIconSprites;
         return pinIconMade;
     }
+    using TargetChange = PinChange<GamePinTarget>;
     std::mutex gamePinsMtx;
     std::vector<GamePinTarget> gamePinTargets;
+    std::vector<TargetChange> gamePinChanges;
     uint64_t gamePinsVersion = 0;
     bool gamePinsDimCollected = false;
+    bool gamePinsIncremental = false;
     std::atomic<uint64_t> publishedPinVersion{0};
 
+    // Only the overlay publishes. It compares against its own last desired state, while the
+    // script is free to consume the latest snapshot even if it missed an intermediate version.
+    std::vector<GamePinTarget> previousPinTargets;
+    int previousPinCap = -1;
+    bool previousDimCollected = false;
+
     void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false) {
-        std::lock_guard<std::mutex> lk(gamePinsMtx);
+        const int cap = std::max(0, blipCap.load(std::memory_order_relaxed));
+        const bool incremental = cap == previousPinCap && targets.size() <= static_cast<size_t>(cap) &&
+                                 previousPinTargets.size() <= static_cast<size_t>(cap);
+        auto changes = diffPinTargets(previousPinTargets, targets);
+        const bool orderChanged = !incremental && !std::equal(previousPinTargets.begin(), previousPinTargets.end(),
+            targets.begin(), targets.end(), [](const auto& left, const auto& right) { return left.id == right.id; });
+        if (changes.empty() && !orderChanged && previousDimCollected == dimCollected && previousPinCap == cap) return;
+
+        previousPinTargets = targets;
+        previousPinCap = cap;
+        previousDimCollected = dimCollected;
+        std::lock_guard lock(gamePinsMtx);
         gamePinTargets = std::move(targets);
+        gamePinChanges = std::move(changes);
         gamePinsDimCollected = dimCollected;
+        gamePinsIncremental = incremental;
         publishedPinVersion.store(++gamePinsVersion, std::memory_order_release);
     }
 
-    // True (and out filled) when the list changed since seenVersion.
-    bool takeGamePinTargets(uint64_t& seenVersion, std::vector<GamePinTarget>& out, bool* dimCollected = nullptr) {
-        std::lock_guard<std::mutex> lk(gamePinsMtx);
-        if (seenVersion == gamePinsVersion) return false;
-        seenVersion = gamePinsVersion;
+    // A delta is valid when the script has seen the immediately preceding version.
+    bool takeGamePinTargets(uint64_t& seen, std::vector<GamePinTarget>& out, bool* dimCollected = nullptr,
+                            std::vector<TargetChange>* changes = nullptr, bool* incremental = nullptr) {
+        std::lock_guard lock(gamePinsMtx);
+        if (seen == gamePinsVersion) return false;
+        if (incremental) *incremental = gamePinsIncremental && seen + 1 == gamePinsVersion;
+        seen = gamePinsVersion;
         out = std::move(gamePinTargets);
         if (dimCollected) *dimCollected = gamePinsDimCollected;
+        if (changes) *changes = std::move(gamePinChanges);
         return true;
     }
 
@@ -354,6 +379,7 @@ struct SharedBridge {
         tpReq.wy = wy;
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;
+        teleportPending.store(true, std::memory_order_release);
         return true;
     }
 
@@ -363,10 +389,12 @@ struct SharedBridge {
     }
 
     bool takeTeleport(TeleportRequest& out) {
+        if (!teleportPending.load(std::memory_order_acquire)) return false;
         std::lock_guard<std::mutex> lk(tpMtx);
         if (!tpReq.pending) return false;
         out = std::move(tpReq);
         tpReq.pending = false;
+        teleportPending.store(false, std::memory_order_release);
         return true;
     }
 };

@@ -719,6 +719,7 @@ void scriptMain() {
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
     auto& blips = g_blips;
     std::vector<lmap::SharedBridge::GamePinTarget> blipTargets;
+    std::vector<lmap::SharedBridge::TargetChange> targetChanges;
     struct PinStep {
         uint64_t id;
         const lmap::SharedBridge::GamePinTarget* target;
@@ -1372,7 +1373,24 @@ void scriptMain() {
         const bool iconWork = pinWorkAllowed && g_pinIcons.pending();
         const auto queueStart = measure && (pinWork || iconWork) ? lmap::qpcNow() : 0;
         if (pinWork && hasBlips && !blipFailed && budget.available()) {
-            if (g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected) || (!selectPins && plannedLoad != gameLoad)) {
+            bool incremental = false;
+            const bool newTargets = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected,
+                                                                &targetChanges, &incremental);
+            if (newTargets && incremental && !selectPins && !pinQueue.pending() && plannedLoad == gameLoad) {
+                std::vector<PinStep> steps;
+                steps.reserve(targetChanges.size() * 2);
+                for (const auto& change : targetChanges) {
+                    const auto live = blips.find(change.id);
+                    if (live != blips.end() && (!change.target ||
+                        lmap::pinDelta(live->second.target, &*change.target) == lmap::PinDelta::Replace)) {
+                        steps.push_back({change.id, nullptr});
+                    }
+                }
+                for (const auto& change : targetChanges) {
+                    if (change.target) steps.push_back({change.id, &*change.target});
+                }
+                pinQueue.replace(std::move(steps));
+            } else if (newTargets || (!selectPins && plannedLoad != gameLoad)) {
                 selectPins = true;
                 selectionCursor = selectedCount = 0;
                 pinQueue.replace({});

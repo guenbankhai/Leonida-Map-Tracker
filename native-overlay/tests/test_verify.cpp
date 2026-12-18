@@ -2188,6 +2188,17 @@ int main(int argc, char** argv) {
         desired.sprite = 1;
         CHECK(pinDelta(current, &desired) == PinDelta::Replace);
 
+        SharedBridge::GamePinTarget removed, added;
+        removed.id = 2;
+        added.id = 3;
+        const std::vector before{current, removed};
+        const std::vector after{current, added};
+        const auto changes = diffPinTargets(before, after);
+        CHECK(changes.size() == 2);
+        CHECK(changes[0].id == added.id && changes[0].target.has_value());
+        CHECK(changes[1].id == removed.id && !changes[1].target.has_value());
+        CHECK(diffPinTargets(before, before).empty());
+
         struct TestBudget {
             int remaining;
             bool available() const { return remaining > 0; }

@@ -782,7 +782,7 @@ void OverlayWindow::threadMain() {
                         const std::string towed = m_state.data.nearestKeyAlong(*pool, at.trail, at.wx, at.wy, reach.fromPlayer, reach.fromPath, &away);
                         vh::log("Game sync: %s counted by the game at (%.0f, %.0f): %s, %.0f m from the path",
                                 item->progressKey.c_str(), at.wx, at.wy, towed.empty() ? "no marker near" : towed.c_str(), away);
-                        if (!towed.empty()) positionMarked += m_state.data.markCollectedKeys({towed});
+                        if (!towed.empty()) positionMarked += m_state.data.markCollectedKeys({towed}, false);
                         continue;
                     }
                     if (isPoolKind(item->kind)) {
@@ -791,7 +791,7 @@ void OverlayWindow::threadMain() {
                         if (!known.empty()) {
                             vh::log("Game sync: %08X (%s) found, %zu marker(s) from its learnt id or a complete pool (%s)",
                                     at.hash, item->progressKey.c_str(), known.size(), known.front().c_str());
-                            positionMarked += m_state.data.markCollectedKeys(known);
+                            positionMarked += m_state.data.markCollectedKeys(known, false);
                             continue;
                         }
                     }
@@ -813,11 +813,12 @@ void OverlayWindow::threadMain() {
                     }
                     // Marked one at a time so that two pickups in a row cannot take the same marker.
                     foundKeys.push_back(key);
-                    positionMarked += m_state.data.markCollectedKeys({key});
+                    positionMarked += m_state.data.markCollectedKeys({key}, false);
                 }
-                const int added = m_state.data.markCollectedKeys(foundKeys) + positionMarked;
+                const int added = m_state.data.markCollectedKeys(foundKeys, false) + positionMarked;
                 positionMarked = 0;
                 if (added > 0) {
+                    m_state.data.saveProgress();
                     vh::log("Game sync: %d marker(s) marked as collected from the game", added);
                     if (!overlayOpen() && m_state.cfg.collectSound) playCollectChime();
                 }
@@ -872,9 +873,7 @@ void OverlayWindow::threadMain() {
                 const Marker* marker = m_state.data.getMarker(selected);
                 const Category* category = m_state.data.getCategory(selected);
                 if (marker && !marker->collectedCached && category && category->enabled) {
-                    double wx, wy;
-                    m_state.markerWorldPos(*marker, wx, wy);
-                    world = TargetMarkerWorld{wx, wy, marker->wz, tel.waypoint};
+                    world = TargetMarkerWorld{marker->wx, marker->wy, marker->wz, tel.waypoint};
                 }
             }
             if (world != publishedTarget) {
@@ -1064,8 +1063,8 @@ void OverlayWindow::threadMain() {
                     const auto& category = *candidate.category;
                     SharedBridge::GamePinTarget target;
                     target.id = static_cast<uint64_t>(candidate.markerId);
-                    const auto* marker = m_state.data.getMarker(candidate.ref);
-                    m_state.markerWorldPos(*marker, target.wx, target.wy);
+                    target.wx = candidate.wx;
+                    target.wy = candidate.wy;
                     target.mapGenieId = candidate.markerId;
                     target.dimmed = candidate.collected;
                     if (const auto label = pinLabels.find(category.id); label != pinLabels.end()) {

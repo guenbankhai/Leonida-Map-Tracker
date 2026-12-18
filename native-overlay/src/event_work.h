@@ -1,6 +1,8 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,6 +31,32 @@ PinDelta pinDelta(const Pin& current, const Pin* wanted) {
     if (current.wx != wanted->wx || current.wy != wanted->wy || current.sprite != wanted->sprite ||
         current.label != wanted->label || current.style != wanted->style) return PinDelta::Replace;
     return current.dimmed == wanted->dimmed ? PinDelta::Keep : PinDelta::Restyle;
+}
+
+template<class Pin>
+struct PinChange {
+    uint64_t id;
+    std::optional<Pin> target;
+};
+
+// Prepare the delta on the overlay thread. Keep the new ordering for additions.
+template<class Pin>
+std::vector<PinChange<Pin>> diffPinTargets(const std::vector<Pin>& before, const std::vector<Pin>& after) {
+    std::unordered_map<uint64_t, const Pin*> previous;
+    previous.reserve(before.size());
+    for (const auto& pin : before) previous.emplace(pin.id, &pin);
+    std::vector<PinChange<Pin>> changes;
+    for (const auto& pin : after) {
+        const auto current = previous.find(pin.id);
+        if (current == previous.end()) {
+            changes.push_back({pin.id, pin});
+        } else {
+            if (pinDelta(*current->second, &pin) != PinDelta::Keep) changes.push_back({pin.id, pin});
+            previous.erase(current);
+        }
+    }
+    for (const auto& entry : previous) changes.push_back({entry.first, std::nullopt});
+    return changes;
 }
 
 // A step may finish one indivisible operation after the deadline. A replacement

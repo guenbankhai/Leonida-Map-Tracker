@@ -149,8 +149,12 @@ int main(int argc, char** argv) {
     pumpFor(2.0, [&] { return !bridge.menuOpen.load(); });
     CHECK(!bridge.menuOpen);
     std::string ini;
-    CHECK(lmap::readWholeFile(base / "LeonidaNativeMap.ini", ini) == lmap::FileRead::Read);
-    CHECK(ini.find("game_pins") == std::string::npos);
+    const auto savedIni = [&] {
+        return lmap::readWholeFile(base / "LeonidaNativeMap.ini", ini) == lmap::FileRead::Read &&
+               ini.find("game_pins") == std::string::npos;
+    };
+    pumpFor(2.5, savedIni);
+    CHECK(savedIni());
 
     overlay.stop();
     DestroyWindow(g_game);
