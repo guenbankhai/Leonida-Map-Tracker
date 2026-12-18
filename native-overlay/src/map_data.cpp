@@ -746,7 +746,7 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
             const Category& cat = ds->categories[m.catIndex];
             const CategoryGroup* group = cat.groupIndex >= 0 && cat.groupIndex < static_cast<int>(ds->groups.size())
                 ? &ds->groups[cat.groupIndex] : nullptr;
-            out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group});
+            out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group, m.collectedCached});
         }
     }
     const auto nearer = [](const NearbyMarker& a, const NearbyMarker& b) {

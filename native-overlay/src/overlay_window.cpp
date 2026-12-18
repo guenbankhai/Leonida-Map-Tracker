@@ -532,6 +532,7 @@ void OverlayWindow::threadMain() {
     std::vector<SharedBridge::FoundAt> foundAt;
     int positionMarked = 0;
     double minimapNextSec = 0.0;
+    bool lastDimCollected = false;
     bool minimapPublished = false;
     std::vector<MapDataStore::NearbyMarker> minimapNear;
     // Marker -> its game item, for the text of the game's card on the blip
@@ -955,19 +956,27 @@ void OverlayWindow::threadMain() {
             pinIconAskedSec = nowSec;
             minimapNextSec = 0.0;
         }
+        const bool allPins = gamePins && m_state.cfg.overlayEnabled;
+        const bool dimCollected = allPins && m_state.cfg.collectedDisplay == CollectedDisplay::Dim &&
+                                  m_state.progressFocus < 0;
+        if (dimCollected != lastDimCollected) {
+            lastDimCollected = dimCollected;
+            minimapNextSec = 0.0;
+        }
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
             // A new mode waits a while for its icons, its blips are made once with them; the old ones go meanwhile
             const bool iconsReady = !gamePins || m_bridge->pinIconsMade(pinSprites) == pinIconAsked ||
                                     nowSec - pinIconAskedSec > 15.0;
-            const bool allPins = gamePins && m_state.cfg.overlayEnabled;
             const bool wanted = tel.valid && (allPins || m_state.cfg.minimapBlips > 0) && iconsReady;
             if (wanted) {
+                // With dim on, the script thread applies the budget after checking which styles are available.
+                const size_t pinCap = dimCollected ? m_state.data.mapgenie.markers.size()
+                    : static_cast<size_t>(std::max(0, m_bridge->blipCap.load()));
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
                                                 allPins ? 1.0e7 : static_cast<double>(m_state.cfg.minimapBlipRange),
-                                                allPins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
-                                                        : static_cast<size_t>(m_state.cfg.minimapBlips),
-                                                minimapNear, allPins && !m_state.hidingCollected(),
+                                                allPins ? pinCap : static_cast<size_t>(m_state.cfg.minimapBlips),
+                                                minimapNear, dimCollected,
                                                 gamePins ? m_state.cfg.pinMode : -1, &gameDupes);
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
@@ -988,6 +997,7 @@ void OverlayWindow::threadMain() {
                     }
                     t.mapOnly = allPins;
                     if (allPins) t.mapGenieId = n.markerId;
+                    t.dimmed = n.collected;
                     if (gamePins && n.category && n.category->source == MapSource::MapGenie) {
                         const auto label = pinLabels.find(n.category->id);
                         t.label = label != pinLabels.end() ? label->second : 0u;
@@ -1002,7 +1012,7 @@ void OverlayWindow::threadMain() {
                     }
                     targets.push_back(t);
                 }
-                m_bridge->setMinimapTargets(std::move(targets));
+                m_bridge->setMinimapTargets(std::move(targets), dimCollected);
                 minimapPublished = true;
             } else if (minimapPublished && tel.valid) {
                 m_bridge->setMinimapTargets({});

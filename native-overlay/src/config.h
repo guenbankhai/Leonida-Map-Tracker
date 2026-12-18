@@ -21,6 +21,7 @@ enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Source, Count };
 constexpr int kKeyActions = static_cast<int>(KeyAction::Count);
 
 enum class PinInfo { Simple, Full };
+enum class CollectedDisplay { Hide, Dim };
 
 struct Config {
     UINT menuKey          = 'N';     // Open/close Control Menu
@@ -46,6 +47,7 @@ struct Config {
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
     int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
     PinInfo pinInfo        = PinInfo::Simple;
+    CollectedDisplay collectedDisplay = CollectedDisplay::Hide;  // game pins
     bool showDetailOnHover = true;
     bool hideCollected     = false;
     bool showNearbyHud     = false;
