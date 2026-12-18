@@ -1056,7 +1056,7 @@ void scriptMain() {
             }
           }
             const float z = static_cast<float>(tel.wz);
-            for (int made = 0; blipNext < blipPending.size() && made < 150; ++made) {
+            for (int made = 0; blipNext < blipPending.size() && made < 300; ++made) {
                 const auto& target = blipTargets[blipPending[blipNext++]];
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 const uint32_t style = target.style != 0 ? target.style : defaultStyle;

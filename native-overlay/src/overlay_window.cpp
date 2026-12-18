@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <unordered_map>
 
 namespace lmap {
@@ -514,6 +515,47 @@ void OverlayWindow::threadMain() {
         probeOut.open(m_state.baseDir / "cursor_probe.txt", std::ios::trunc);
         vh::log("Cursor probe: writing cursor_probe.txt while the map is open");
     }
+    // Game pins: the game's own text for each MapGenie category (data/game_pins.txt), and the
+    // MapGenie icon made a map sprite by scripts/leonida_pins.luau, read from its lines in vise.log
+    std::unordered_map<int, uint32_t> pinLabels;
+    {
+        std::ifstream f(m_state.baseDir / "data" / "game_pins.txt");
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            std::istringstream fields(line);
+            int id = 0;
+            std::string hex;
+            if (fields >> id >> hex) pinLabels[id] = static_cast<uint32_t>(std::strtoul(hex.c_str(), nullptr, 16));
+        }
+    }
+    std::unordered_map<int, uint32_t> pinSprites;
+    const auto viseLogPath = m_state.baseDir.parent_path().parent_path() / "vise.log";
+    std::streamoff viseLogRead = 0;
+    const auto readPinSprites = [&] {
+        std::ifstream f(viseLogPath, std::ios::binary);
+        if (!f) return;
+        f.seekg(0, std::ios::end);
+        const std::streamoff size = f.tellg();
+        if (size < viseLogRead) viseLogRead = 0;  // a new game session wrote a new log
+        if (size == viseLogRead) return;
+        f.seekg(viseLogRead);
+        std::string text(static_cast<size_t>(size - viseLogRead), '\0');
+        f.read(text.data(), static_cast<std::streamsize>(text.size()));
+        const size_t complete = text.rfind('\n');
+        if (complete == std::string::npos) return;
+        viseLogRead += static_cast<std::streamoff>(complete + 1);
+        const size_t before = pinSprites.size();
+        for (size_t at = text.find("LMT_SPRITE "); at != std::string::npos && at < complete;
+             at = text.find("LMT_SPRITE ", at + 1)) {
+            int id = 0;
+            unsigned int sprite = 0;
+            if (std::sscanf(text.c_str() + at + 11, "%d %X", &id, &sprite) == 2 && sprite != 0) pinSprites[id] = sprite;
+        }
+        if (pinSprites.size() != before) vh::log("Game pins: %zu MapGenie icons ready in the game", pinSprites.size());
+    };
+    if (m_state.cfg.gamePins) vh::log("Game pins: %zu category names", pinLabels.size());
+    bool minimapMapOpen = false;
     MinimapIconRules iconRules;
     if (!iconRules.load(m_state.baseDir / "data" / "minimap_icons.txt")) iconRules.loadDefaults();
     vh::log("Minimap blips: %zu icon rule(s)", iconRules.rules().size());
@@ -837,17 +879,22 @@ void OverlayWindow::threadMain() {
             }
         }
         // Minimap blips: nearest uncollected markers, refreshed about once a second
-        if (m_bridge && nowSec >= minimapNextSec) {
+        // Game pins: every shown marker while the pause map is open, at once when it opens or closes;
+        // closed, the minimap keeps only the nearest ones, if asked (minimap_blips)
+        const bool gamePins = m_state.cfg.gamePins;
+        const bool mapOpenNow = m_state.nativeMap.active;
+        if (m_bridge && (nowSec >= minimapNextSec || (gamePins && mapOpenNow != minimapMapOpen))) {
             minimapNextSec = nowSec + 1.0;
-            // Drawn by the game: they need neither this window nor the markers on the map
-            const bool gamePins = m_state.cfg.gamePins;
-            const bool wanted = tel.valid && (gamePins ? m_state.cfg.overlayEnabled : m_state.cfg.minimapBlips > 0);
+            minimapMapOpen = mapOpenNow;
+            if (gamePins) readPinSprites();
+            const bool allPins = gamePins && mapOpenNow && m_state.cfg.overlayEnabled;
+            const bool wanted = tel.valid && (allPins || m_state.cfg.minimapBlips > 0);
             if (wanted) {
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
-                                                gamePins ? 1.0e7 : static_cast<double>(m_state.cfg.minimapBlipRange),
-                                                gamePins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
-                                                         : static_cast<size_t>(m_state.cfg.minimapBlips),
-                                                minimapNear, gamePins && !m_state.hidingCollected());
+                                                allPins ? 1.0e7 : static_cast<double>(m_state.cfg.minimapBlipRange),
+                                                allPins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
+                                                        : static_cast<size_t>(m_state.cfg.minimapBlips),
+                                                minimapNear, allPins && !m_state.hidingCollected());
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
                 for (const auto& n : minimapNear) {
@@ -864,6 +911,18 @@ void OverlayWindow::threadMain() {
                         t.style = rule->styleHash;
                         t.sprite = rule->spriteHash;
                         t.rule = static_cast<int>(rule - iconRules.rules().data());
+                    }
+                    if (gamePins && n.category && n.category->source == MapSource::MapGenie) {
+                        const auto label = pinLabels.find(n.category->id);
+                        t.label = label != pinLabels.end() ? label->second : 0u;
+                        const auto sprite = pinSprites.find(n.category->id);
+                        if (sprite != pinSprites.end()) {
+                            t.style = 0;  // the default style, with the MapGenie icon
+                            t.sprite = sprite->second;
+                            t.id ^= static_cast<uint64_t>(sprite->second) * 0x9E3779B97F4A7C15ull;
+                        }
+                    } else if (gamePins) {
+                        t.label = 0;
                     }
                     targets.push_back(t);
                 }
