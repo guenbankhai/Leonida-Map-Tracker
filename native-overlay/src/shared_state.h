@@ -81,6 +81,7 @@ struct SharedBridge {
         uint32_t sprite = 0;  // sprite hash, 0: the style's own icon
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
+        bool mapOnly = false; // kept off the minimap (game pins)
     };
     std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
     std::mutex minimapMtx;

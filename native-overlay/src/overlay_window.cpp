@@ -555,7 +555,6 @@ void OverlayWindow::threadMain() {
         if (pinSprites.size() != before) vh::log("Game pins: %zu MapGenie icons ready in the game", pinSprites.size());
     };
     if (m_state.cfg.gamePins) vh::log("Game pins: %zu category names", pinLabels.size());
-    bool minimapMapOpen = false;
     MinimapIconRules iconRules;
     if (!iconRules.load(m_state.baseDir / "data" / "minimap_icons.txt")) iconRules.loadDefaults();
     vh::log("Minimap blips: %zu icon rule(s)", iconRules.rules().size());
@@ -879,15 +878,13 @@ void OverlayWindow::threadMain() {
             }
         }
         // Minimap blips: nearest uncollected markers, refreshed about once a second
-        // Game pins: every shown marker while the pause map is open, at once when it opens or closes;
-        // closed, the minimap keeps only the nearest ones, if asked (minimap_blips)
+        // Game pins: every shown marker, made while playing (the game's scripts stand still while the pause
+        // map is open), each kept off the minimap by a modifier
         const bool gamePins = m_state.cfg.gamePins;
-        const bool mapOpenNow = m_state.nativeMap.active;
-        if (m_bridge && (nowSec >= minimapNextSec || (gamePins && mapOpenNow != minimapMapOpen))) {
+        if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
-            minimapMapOpen = mapOpenNow;
             if (gamePins) readPinSprites();
-            const bool allPins = gamePins && mapOpenNow && m_state.cfg.overlayEnabled;
+            const bool allPins = gamePins && m_state.cfg.overlayEnabled;
             const bool wanted = tel.valid && (allPins || m_state.cfg.minimapBlips > 0);
             if (wanted) {
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
@@ -912,6 +909,7 @@ void OverlayWindow::threadMain() {
                         t.sprite = rule->spriteHash;
                         t.rule = static_cast<int>(rule - iconRules.rules().data());
                     }
+                    t.mapOnly = allPins;
                     if (gamePins && n.category && n.category->source == MapSource::MapGenie) {
                         const auto label = pinLabels.find(n.category->id);
                         t.label = label != pinLabels.end() ? label->second : 0u;

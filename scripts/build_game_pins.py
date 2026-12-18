@@ -114,11 +114,39 @@ def png_write_rgba(path, w, h, rows):
                      + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+def halve(w, h, rows):
+    """Half size, averaging 2x2 texels with premultiplied alpha: the game keeps few big sprites."""
+    out = []
+    for y in range(0, h - 1, 2):
+        line = bytearray()
+        for x in range(0, w - 1, 2):
+            px = [rows[y + dy][(x + dx) * 4:(x + dx) * 4 + 4] for dy in (0, 1) for dx in (0, 1)]
+            a = sum(p[3] for p in px)
+            if a == 0:
+                line += b"\0\0\0\0"
+                continue
+            line += bytes(round(sum(p[i] * p[3] for p in px) / a) for i in range(3)) + bytes([round(a / 4)])
+        out.append(bytes(line))
+    return w // 2, h // 2, out
+
+
+def shown_categories(path):
+    shown = set()
+    if path and pathlib.Path(path).exists():
+        for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) == 4 and parts[0] == "mapgenie" and parts[1] == "1":
+                shown.add((parts[2], parts[3]))
+    return shown
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("texts", help="folder with the game's text tables (*.dtx)")
     ap.add_argument("--atlas", default=str(ROOT / "assets" / "icons" / "mapgenie_atlas.png"))
+    ap.add_argument("--filters", help="filters.txt whose shown categories get their icons first")
     a = ap.parse_args()
+    shown = shown_categories(a.filters)
 
     texts = {}
     for p in sorted(pathlib.Path(a.texts).glob("*.dtx")):
@@ -133,23 +161,25 @@ def main():
         old.unlink()
 
     cells, labels, missing = {}, [], []
-    for g in data["groups"]:
-        for c in g["categories"]:
-            name = c["name"]
-            want = LABEL_OVERRIDES.get(name, name).lower()
-            key = next((texts[x] for x in (want, want.rstrip("s"), want + "s") if x in texts), None)
-            if key is None:
-                missing.append(name)
-            else:
-                labels.append(f"{c['id']} {key:08X}")
-            x, y, cw, ch = c["iconRect"]
-            cell = cells.get((x, y, cw, ch))
-            if cell is None:
-                cell = len(cells) + 1
-                cells[(x, y, cw, ch)] = cell
-                crop = [rows[yy][x * 4:(x + cw) * 4] for yy in range(y, y + ch)]
-                png_write_rgba(out_dir / f"{cell}.png", cw, ch, crop)
-            c["_cell"] = cell
+    ordered = [(g, c) for g in data["groups"] for c in g["categories"]]
+    ordered.sort(key=lambda gc: (gc[0]["name"], gc[1]["name"]) not in shown)
+    for g, c in ordered:
+        name = c["name"]
+        want = LABEL_OVERRIDES.get(name, name).lower()
+        key = next((texts[x] for x in (want, want.rstrip("s"), want + "s") if x in texts), None)
+        if key is None:
+            missing.append(name)
+        else:
+            labels.append(f"{c['id']} {key:08X}")
+        x, y, cw, ch = c["iconRect"]
+        cell = cells.get((x, y, cw, ch))
+        if cell is None:
+            cell = len(cells) + 1
+            cells[(x, y, cw, ch)] = cell
+            crop = [rows[yy][x * 4:(x + cw) * 4] for yy in range(y, y + ch)]
+            hw, hh, half = halve(cw, ch, crop)
+            png_write_rgba(out_dir / f"{cell}.png", hw, hh, half)
+        c["_cell"] = cell
     if missing:
         sys.exit("no game text for: " + ", ".join(missing))
 
@@ -158,8 +188,7 @@ def main():
         "# Made by scripts/build_game_pins.py from the game's own texts.\n" + "\n".join(labels) + "\n",
         encoding="utf-8", newline="\r\n")
 
-    icons = "\n".join(f"    {{ {c['id']}, {c['_cell']} }},"
-                      for g in data["groups"] for c in g["categories"])
+    icons = "\n".join(f"    {{ {c['id']}, {c['_cell']} }}," for _, c in ordered)
     luau = LUAU.replace("@ICONS@", icons)
     (ROOT / "game-pins" / "scripts" / "leonida_pins.luau").write_text(luau, encoding="utf-8", newline="\n")
     print(f"{len(labels)} names, {len(cells)} icons")
@@ -178,6 +207,7 @@ local ICONS: { { number } } = {
 local cellSprite: { [number]: number } = {}
 local nextIcon = 1
 local ready = false
+local full = false
 
 vise.on_tick(function(_dt)
     if nextIcon > #ICONS then
@@ -200,10 +230,14 @@ vise.on_tick(function(_dt)
         nextIcon += 1
         local cat, cell = entry[1], entry[2]
         local sprite = cellSprite[cell]
+        if sprite == nil and full then
+            continue
+        end
         if sprite == nil then
             local made, err = GameUI.map.sprite("lmt_pin_" .. tostring(cell), { image = "leonida_pins/" .. tostring(cell) .. ".png" })
             if made == nil then
                 vise.log("LMT_PINS fail " .. tostring(cell) .. " " .. tostring(err))
+                full = err == "out_of_memory"
                 continue
             end
             sprite = made

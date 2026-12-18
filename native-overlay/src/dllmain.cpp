@@ -489,6 +489,9 @@ void scriptMain() {
     std::vector<size_t> blipPending;  // indexes into blipTargets still to be made, a batch per tick
     size_t blipNext = 0;
     int blipDoneLogs = 0;
+    int modifierLogs = 0;
+    constexpr uint64_t kBlipAddModifier = 0x40E921D099D2C9B5ull;  // MAP::BLIP_ADD_MODIFIER
+    const bool hasModifier = vh::nativeAvailable(kBlipAddModifier);
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
     std::unordered_map<int, int> blipLogged;  // icon rule -> blips written to the log
@@ -1094,6 +1097,14 @@ void scriptMain() {
                         vh::log("Game pins: the game refused a blip after %d, kept at most %d, nearest first", took, took - 200);
                     }
                     break;
+                }
+                if (target.mapOnly && hasModifier) {
+                    // AUTO_MODIFIER_MAP_ONLY hides a blip on the minimap; RADAR_EDGE_NEVER keeps far ones off its edge
+                    const int mapOnly = vh::invoke<int>(kBlipAddModifier, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
+                                                        static_cast<uint64_t>(joaat("auto_modifier_map_only")));
+                    const int edgeNever = vh::invoke<int>(kBlipAddModifier, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
+                                                          static_cast<uint64_t>(joaat("blip_modifier_radar_edge_never")));
+                    if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d, radar edge never -> %d", mapOnly, edgeNever);
                 }
                 blips.push_back({handle, target.id, true});
             }
