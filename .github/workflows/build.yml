@@ -48,6 +48,6 @@ jobs:
       - name: Keep the built mod
         uses: actions/upload-artifact@v4
         with:
-          name: LeonidaNativeMap
+          name: LeonidaNativeMap-game-pins
           path: build/LeonidaNativeMap.asi
           retention-days: 7
