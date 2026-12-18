@@ -400,6 +400,14 @@ void OverlayWindow::setMenuMode(bool open) {
         if (!m_graphicsSeen) vh::notify(MapDataStore::wideToUtf8(m_state.texts.text("game.no_graphics")));
         return;
     }
+    const bool restoreGameFocus = !open && GetForegroundWindow() == m_hwnd;
+    if (!open) {
+        const bool wasDragging = m_input.draggingPanel();
+        m_input.onLButtonUp(m_state);
+        if (GetCapture() == m_hwnd) ReleaseCapture();
+        if (m_state.cfg.gamePins && !wasDragging) m_state.saveConfig();
+        m_state.popupPreviewRect = {};
+    }
     m_state.menuOpen = open;
     m_state.searchFocused = false;
     m_state.leavePresetEditing();
@@ -420,7 +428,7 @@ void OverlayWindow::setMenuMode(bool open) {
     } else {
         SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if (m_gameHwnd && IsWindow(m_gameHwnd)) {
+        if (restoreGameFocus && m_gameHwnd && IsWindow(m_gameHwnd)) {
             SetForegroundWindow(m_gameHwnd);
         }
     }
@@ -435,7 +443,7 @@ void OverlayWindow::syncToGameWindow() {
     if (fg) GetWindowThreadProcessId(fg, &fgPid);
     bool ourProcActive = (fgPid == GetCurrentProcessId()) && !IsIconic(m_gameHwnd);
 
-    if (!ourProcActive && m_state.menuOpen) {
+    if (m_state.menuOpen && (!ourProcActive || fg != m_hwnd)) {
         setMenuMode(false);
     }
 
@@ -1087,14 +1095,15 @@ void OverlayWindow::threadMain() {
             m_d2dCtx->SetDpi(dpi, dpi);
             float viewW = static_cast<float>(m_width) * (96.0f / dpi);
             float viewH = static_cast<float>(m_height) * (96.0f / dpi);
-            // A copied window lets the mouse through where it is see-through: the open menu takes it everywhere
-            m_ui.setBackdrop(m_copyMode && m_state.menuOpen ? 1.0f / 255.0f : 0.0f);
+            // Make the full overlay hit-testable while the menu owns input, including the empty map.
+            m_ui.setBackdrop(m_state.menuOpen ? 1.0f / 255.0f : 0.0f);
             m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH);
             HRESULT hr = m_copyMode ? (presentCopy() ? S_OK : E_FAIL) : m_swapChain->Present(1, 0);
             if (SUCCEEDED(hr)) {
                 m_latencyTokenConsumed = false;
             } else {
                 vh::log("Overlay: the graphics device was lost (0x%08X)", static_cast<unsigned>(hr));
+                if (m_state.menuOpen) setMenuMode(false);
                 releaseGraphics();  // made again by the loop, at most every two seconds
             }
         } else {
@@ -1159,27 +1168,21 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         case WM_LBUTTONDOWN:
             if (m_state.menuOpen && m_bridge) {
                 const float x = pxToDip(GET_X_LPARAM(lParam)), y = pxToDip(GET_Y_LPARAM(lParam));
-                const auto& setting = m_state.targetMarkerSetting;
-                if (m_state.cfg.gamePins && !m_state.setupOpen &&
-                    x >= setting.left && x < setting.right && y >= setting.top && y < setting.bottom) {
-                    m_state.cfg.targetMarker = !m_state.cfg.targetMarker;
-                    m_state.saveConfig();
-                    return 0;
-                }
                 m_input.onLButtonDown(m_state, *m_bridge, m_bridge->readTelemetry(), x, y);
-                if (m_input.draggingTracker()) SetCapture(hwnd);
+                if (m_input.draggingPanel()) SetCapture(hwnd);
                 return 0;
             }
             break;
         case WM_LBUTTONUP:
-            if (m_input.draggingTracker()) {
+            if (m_input.draggingPanel()) {
+                m_input.onMouseMove(m_state, pxToDip(GET_X_LPARAM(lParam)), pxToDip(GET_Y_LPARAM(lParam)));
                 m_input.onLButtonUp(m_state);
                 ReleaseCapture();
                 return 0;
             }
             break;
         case WM_CAPTURECHANGED:
-            if (m_input.draggingTracker()) m_input.onLButtonUp(m_state);
+            if (m_input.draggingPanel()) m_input.onLButtonUp(m_state);
             break;
         case WM_MOUSEWHEEL:
             if (m_state.menuOpen) {

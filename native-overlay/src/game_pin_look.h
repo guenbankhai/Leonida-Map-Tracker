@@ -16,7 +16,7 @@ constexpr float panelWidth = 540.0f, inset = 33.0f, titleTop = 32.0f;
 constexpr float titleCap = 25.0f, titleTracking = 0.35f;
 constexpr float tabTop = 74.0f, tabHeight = 34.0f, tabGap = 5.0f;
 constexpr float tabCap = 18.0f, tabTracking = 0.5f;
-constexpr float listTop = 138.0f, listBottom = 930.0f;
+constexpr float listTop = 166.0f, listBottom = 930.0f;
 constexpr float rowPitch = 61.5f, highlightHeight = 60.0f, lineHeight = 1.5f;
 constexpr float rowCap = 17.0f, rowTracking = 0.9f, rowInset = 16.0f;
 constexpr float iconSize = 24.0f, checkboxSize = 24.0f, thumbWidth = 8.0f, thumbGap = 8.0f;
@@ -29,14 +29,5 @@ constexpr float bodyCap = 17.0f, bodyPitch = 37.0f;
 // The popup uses the HUD panel width, with four lines of description at most.
 constexpr float popupWidth = 520.0f, popupGap = 22.0f;
 constexpr float descriptionMaxHeight = 4.0f * bodyPitch;
-
-inline D2D1_RECT_F popupRect(float viewW, float viewH, float x, float y,
-                             float width, float height, float gap) {
-    width = std::clamp(width, 0.0f, viewW);
-    height = std::clamp(height, 0.0f, viewH);
-    const float left = std::clamp(x + gap + width <= viewW ? x + gap : x - gap - width, 0.0f, viewW - width);
-    const float top = std::clamp(y + gap + height <= viewH ? y + gap : y - gap - height, 0.0f, viewH - height);
-    return {left, top, left + width, top + height};
-}
 
 }  // namespace lmap::pin_look

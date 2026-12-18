@@ -1058,9 +1058,22 @@ int main(int argc, char** argv) {
         CHECK(modeCfg.save(tmpIni));
         lmap::Config modeRead;
         CHECK(modeRead.load(tmpIni) && modeRead.pinMode == 2 && modeRead.pinInfo == lmap::PinInfo::Simple);
+        CHECK(modeRead.popup.x == 0.0f && modeRead.popup.y == 1.0f);
+        modeCfg.popup.move(140, 175, 800, 600, 300, 250, 20);
         modeCfg.pinInfo = lmap::PinInfo::Full;
         CHECK(modeCfg.save(tmpIni) && modeRead.load(tmpIni));
         CHECK(modeRead.pinInfo == lmap::PinInfo::Full);
+        CHECK(std::abs(modeRead.popup.x - 120.0f / 460.0f) < 0.00001f && modeRead.popup.y == 0.5f);
+        const auto resized = modeRead.popup.rect(1100, 800, 600, 350, 20);
+        CHECK(std::abs(resized.left - 140.0f) < 0.001f && resized.top == 225.0f);
+        modeCfg.popup.move(900, -10, 800, 600, 300, 250, 20);
+        const auto clamped = modeCfg.popup.rect(800, 600, 300, 250, 20);
+        CHECK(clamped.left == 480 && clamped.top == 20 && clamped.right == 780 && clamped.bottom == 270);
+        modeCfg.popup = {};
+        const auto reset = modeCfg.popup.rect(800, 600, 300, 250, 20);
+        CHECK(reset.left == 20 && reset.top == 330 && reset.right == 320 && reset.bottom == 580);
+        const auto oversized = modeCfg.popup.rect(800, 600, 900, 700, 20);
+        CHECK(oversized.left == 0 && oversized.top == 0 && oversized.right == 800 && oversized.bottom == 600);
         modeCfg.pinInfo = lmap::PinInfo::Simple;
         CHECK(modeCfg.save(tmpIni) && modeRead.load(tmpIni));
         CHECK(modeRead.pinInfo == lmap::PinInfo::Simple);
@@ -1071,10 +1084,6 @@ int main(int argc, char** argv) {
         const auto& region = mg.regions.back();
         CHECK(mg.nearestRegion(region.tx, region.ty) == &region);
 
-        const auto popup = lmap::pin_look::popupRect(800, 600, 795, 595, 300, 250, 20);
-        CHECK(popup.left == 475 && popup.top == 325 && popup.right == 775 && popup.bottom == 575);
-        const auto oversized = lmap::pin_look::popupRect(800, 600, 795, 595, 900, 700, 20);
-        CHECK(oversized.left == 0 && oversized.top == 0 && oversized.right == 800 && oversized.bottom == 600);
     }
     std::printf("[PASS] Game pins: three pin modes, groups switched within the shown one, icons cut per mode, popup bounds and region, pin info saved\n");
     {

@@ -34,7 +34,7 @@ private:
     void renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                        const PlayerTelemetry& tel);
     void renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
-                        const PlayerTelemetry& tel);
+                        const PlayerTelemetry& tel, bool preview);
     void drawPinText(ID2D1DeviceContext* dc, std::wstring_view text, const D2D1_RECT_F& rect,
                      IDWriteTextFormat* font, float tracking, D2D1_COLOR_F color,
                      DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING);

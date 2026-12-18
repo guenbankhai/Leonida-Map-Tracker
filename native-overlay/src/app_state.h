@@ -107,6 +107,7 @@ enum ButtonId : int {
     SET_PIN_INFO = 66,
     SET_COLLECTED_DISPLAY = 67,
     SET_TARGET_MARKER = 68,
+    BTN_RESET_POPUP = 69,
     BTN_PIN_MODE_0 = 190,   // game pins: one for each pin mode
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
@@ -157,6 +158,8 @@ struct OverlayAppState {
     float listRowHeight = 31.0f;
     float groupToggleLeft = 0.0f;
     D2D1_RECT_F detailRect{};
+    D2D1_RECT_F popupPreviewRect{};
+    float popupPreviewMargin = 0.0f;
     D2D1_RECT_F trackerRect{};  // empty when the collection tracker is not drawn this frame
     std::vector<HitButton> buttons;
 
@@ -253,7 +256,6 @@ struct OverlayAppState {
 
     MarkerRef waypointTarget;
     TargetMarkerScreen targetMarkerScreen;
-    D2D1_RECT_F targetMarkerSetting{};
 
     void markerWorldPos(const Marker& m, double& wx, double& wy) const {
         wx = m.wx + (m.positionOverridden ? 0.0 : cfg.offsetWx);

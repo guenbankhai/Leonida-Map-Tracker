@@ -15,6 +15,12 @@ bool ptInRect(const D2D1_RECT_F& r, float x, float y) {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 
+bool overPopupPreview(const OverlayAppState& st, float x, float y) {
+    const auto& popup = st.popupPreviewRect;
+    return st.menuOpen && st.cfg.gamePins && popup.right > popup.left && ptInRect(popup, x, y) &&
+           !(st.setupOpen && ptInRect(st.menuRect, x, y));
+}
+
 const wchar_t* tr(const OverlayAppState& st, const char* key) {
     return st.texts.text(key);
 }
@@ -163,6 +169,16 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
     }
     if (btnId == SET_PIN_INFO) {
         st.cfg.pinInfo = st.cfg.pinInfo == PinInfo::Full ? PinInfo::Simple : PinInfo::Full;
+        st.saveConfig();
+        return;
+    }
+    if (btnId == SET_TARGET_MARKER) {
+        st.cfg.targetMarker = !st.cfg.targetMarker;
+        st.saveConfig();
+        return;
+    }
+    if (btnId == BTN_RESET_POPUP) {
+        st.cfg.popup = {};
         st.saveConfig();
         return;
     }
@@ -586,7 +602,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
     const bool ownTeleportPress = m_prevTeleportKey.pressed(teleportKeyDown);
 
     // The menu closed mid-drag (key press, focus loss): keep where the panel was dropped.
-    if (m_dragTracker && !st.menuOpen) onLButtonUp(st);
+    if (draggingPanel() && !st.menuOpen) onLButtonUp(st);
 
     // 2. Track live OS mouse hover over the game's native world map EVEN WHILE CLICK-THROUGH!
     if (ourProcFg && st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut && !st.menuOpen && gameHwnd) {
@@ -709,7 +725,13 @@ void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
     st.mouseX = x;
     st.mouseY = y;
 
-    if (m_dragTracker) {
+    if (m_draggedPanel == DraggedPanel::Popup) {
+        const auto& rect = st.popupPreviewRect;
+        st.cfg.popup.move(x - m_dragOffsetX, y - m_dragOffsetY, st.viewW, st.viewH,
+                          rect.right - rect.left, rect.bottom - rect.top, st.popupPreviewMargin);
+        return;
+    }
+    if (m_draggedPanel == DraggedPanel::Tracker) {
         st.cfg.trackerX = std::max(0.0f, x - m_dragOffsetX);
         st.cfg.trackerY = std::max(0.0f, y - m_dragOffsetY);
         return;
@@ -731,6 +753,13 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
     st.searchFocused = false;
     st.keyCapture = -1;
 
+    if (overPopupPreview(st, x, y)) {
+        m_draggedPanel = DraggedPanel::Popup;
+        m_dragOffsetX = x - st.popupPreviewRect.left;
+        m_dragOffsetY = y - st.popupPreviewRect.top;
+        return;
+    }
+
     for (const auto& btn : st.buttons) {
         if (ptInRect(btn.rect, x, y)) {
             executeButton(st, bridge, tel, btn.id, +1);
@@ -745,7 +774,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 
     if (st.trackerRect.right > st.trackerRect.left && ptInRect(st.trackerRect, x, y) &&
         !ptInRect(st.menuRect, x, y)) {
-        m_dragTracker = true;
+        m_draggedPanel = DraggedPanel::Tracker;
         m_dragOffsetX = x - st.trackerRect.left;
         m_dragOffsetY = y - st.trackerRect.top;
         return;
@@ -789,16 +818,20 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 }
 
 void InputController::onLButtonUp(OverlayAppState& st) {
-    if (!m_dragTracker) return;
-    m_dragTracker = false;
-    // Store the position as drawn (the renderer keeps the panel inside the view).
-    st.cfg.trackerX = st.trackerRect.left;
-    st.cfg.trackerY = st.trackerRect.top;
+    if (!draggingPanel()) return;
+    if (m_draggedPanel == DraggedPanel::Tracker) {
+        // Store the position as drawn (the renderer keeps the panel inside the view).
+        st.cfg.trackerX = st.trackerRect.left;
+        st.cfg.trackerY = st.trackerRect.top;
+    }
+    m_draggedPanel = DraggedPanel::None;
     st.saveConfig();
 }
 
 void InputController::onMouseWheel(OverlayAppState& st, float x, float y, int delta) {
     float notches = static_cast<float>(delta) / 120.0f;
+
+    if (overPopupPreview(st, x, y)) return;
 
     if (st.activeDetailMarker().valid() && ptInRect(st.detailRect, x, y)) {
         st.detailScroll = std::max(0.0f, st.detailScroll - notches * 44.0f);
@@ -899,12 +932,11 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const
     } else if (is(KeyAction::Collect)) {
         if (st.activeDetailMarker().valid()) performQuickCollect(st);
     } else if (is(KeyAction::Teleport)) {
-        if (st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut &&
+        if (!st.cfg.gamePins && st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut &&
             !ptInRect(st.menuRect, st.mouseX, st.mouseY) &&
             !(st.activeDetailMarker().valid() && ptInRect(st.detailRect, st.mouseX, st.mouseY))) {
             const auto target = pickProjectedPin(st.visiblePins, st.mouseX, st.mouseY);
-            const Marker* marker = st.cfg.gamePins ? st.data.getMarker(target) : nullptr;
-            if (!marker || st.liveGamePinIds.contains(marker->id)) performTeleport(st, bridge, target);
+            performTeleport(st, bridge, target);
         }
     } else if (vk == 'H') {
         executeButton(st, bridge, tel, BTN_HIDE_COLLECTED);

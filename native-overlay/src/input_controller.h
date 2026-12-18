@@ -69,7 +69,7 @@ public:
     void onMouseMove(OverlayAppState& st, float x, float y);
     void onLButtonDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, float x, float y);
     void onLButtonUp(OverlayAppState& st);
-    bool draggingTracker() const { return m_dragTracker; }
+    bool draggingPanel() const { return m_draggedPanel != DraggedPanel::None; }
     void onMouseWheel(OverlayAppState& st, float x, float y, int delta);
     void onKeyDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, WPARAM vk);
     void onChar(OverlayAppState& st, wchar_t ch);
@@ -86,8 +86,8 @@ private:
 
     ToggleMenuFn m_onToggleMenu;
 
-    // Collection tracker drag (Control Menu open): cursor offset inside the panel
-    bool m_dragTracker = false;
+    enum class DraggedPanel { None, Tracker, Popup };
+    DraggedPanel m_draggedPanel = DraggedPanel::None;
     // Map selector: the mouse moves it, or the controller pans the map under it (it then sits on the
     // map's pan target). Controller mode starts when the map pans with the mouse still, and ends when
     // the mouse moves.

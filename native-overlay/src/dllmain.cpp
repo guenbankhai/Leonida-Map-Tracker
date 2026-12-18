@@ -838,10 +838,15 @@ void scriptMain() {
             if (canReadBlips && (services || blipProbeOn)) mapCloseScanMs = GetTickCount64() + 2000;
         }
 
-        // 1. While Control Menu is open, block keyboard input to the game (controller untouched)
+        // The focused overlay takes mouse messages. Keep polled keys and mouse buttons from the game too.
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
             if (vh::api().blockGameInput) {
                 vh::api().blockGameInput(vh::BLOCK_KEYBOARD);
+            }
+            if (vh::api().blockGameKey) {
+                for (int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2}) {
+                    vh::api().blockGameKey(button);
+                }
             }
         }
 

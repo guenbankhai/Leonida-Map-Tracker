@@ -32,6 +32,7 @@ bool resolveViceHook() {
     loadProc(mod, "keyboardHandlerRegister", g_api.keyboardHandlerRegister);
     loadProc(mod, "keyboardHandlerUnregister", g_api.keyboardHandlerUnregister);
     loadProc(mod, "blockGameInput", g_api.blockGameInput);
+    loadProc(mod, "blockGameKey", g_api.blockGameKey);
     loadProc(mod, "getPadState", g_api.getPadState);
     loadProc(mod, "gameInView", g_api.gameInView);
     loadProc(mod, "showNotification", g_api.showNotification);

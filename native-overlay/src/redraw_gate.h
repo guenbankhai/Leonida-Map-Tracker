@@ -84,8 +84,8 @@ private:
         p.hovered = st.hoveredMarker;
         p.detailScroll = st.detailScroll;
         if (st.cfg.gamePins && st.cfg.pinInfo == PinInfo::Full && st.hoveredMarker.valid()) {
-            p.popupX = st.mouseX;
-            p.popupY = st.mouseY;
+            p.popupX = st.cfg.popup.x;
+            p.popupY = st.cfg.popup.y;
         }
         p.fadedOut = tel.screenFadedOut;
         p.telValid = tel.valid;

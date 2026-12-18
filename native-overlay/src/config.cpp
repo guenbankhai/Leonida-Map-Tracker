@@ -3,6 +3,7 @@
 #include "json_mini.h"
 #include "safe_file.h"
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -29,6 +30,14 @@ bool parseBool(const std::string& v, bool def) {
     if (l == "1" || l == "true" || l == "yes" || l == "on") return true;
     if (l == "0" || l == "false" || l == "no" || l == "off") return false;
     return def;
+}
+
+float parsePopupFraction(const std::string& text, float fallback) {
+    float value = fallback;
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, value);
+    return result.ec == std::errc{} && result.ptr == end
+        ? PopupPosition::fraction(value, fallback) : fallback;
 }
 }  // namespace
 
@@ -197,6 +206,10 @@ bool Config::load(const std::filesystem::path& iniPath) {
             }
         } else if (k == "pin_info") {
             pinInfo = toLower(v) == "full" ? PinInfo::Full : PinInfo::Simple;
+        } else if (k == "popup_x") {
+            popup.x = parsePopupFraction(v, PopupPosition{}.x);
+        } else if (k == "popup_y") {
+            popup.y = parsePopupFraction(v, PopupPosition{}.y);
         } else if (k == "target_marker") {
             targetMarker = parseBool(v, true);
         } else if (k == "collected_display") {
@@ -301,6 +314,8 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "game_pins=" << (gamePins ? 1 : 0) << "\n";
     f << "pin_mode=" << pinModeName(pinMode) << "\n";
     f << "pin_info=" << (pinInfo == PinInfo::Full ? "full" : "simple") << "\n";
+    f << "popup_x=" << popup.x << "\n";
+    f << "popup_y=" << popup.y << "\n";
     f << "target_marker=" << (targetMarker ? 1 : 0) << "\n";
     f << "collected_display=" << (collectedDisplay == CollectedDisplay::Dim ? "dim" : "hide") << "\n";
     f << "show_detail_on_hover=" << (showDetailOnHover ? 1 : 0) << "\n";

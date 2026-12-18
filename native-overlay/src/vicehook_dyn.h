@@ -62,6 +62,7 @@ struct Api {
     void (*keyboardHandlerRegister)(KeyboardHandler) = nullptr;
     void (*keyboardHandlerUnregister)(KeyboardHandler) = nullptr;
     void (*blockGameInput)(uint32_t) = nullptr;
+    void (*blockGameKey)(int) = nullptr;
     BOOL (*getPadState)(VhPad*) = nullptr;
     BOOL (*gameInView)() = nullptr;
     void (*showNotification)(const char*) = nullptr;

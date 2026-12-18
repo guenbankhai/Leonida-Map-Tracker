@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <utility>
 #include "coords.h"
+#include "popup_position.h"
 
 namespace lmap {
 
@@ -47,6 +48,7 @@ struct Config {
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
     int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
     PinInfo pinInfo        = PinInfo::Simple;
+    PopupPosition popup;
     bool targetMarker = true;
     CollectedDisplay collectedDisplay = CollectedDisplay::Hide;  // game pins
     bool showDetailOnHover = true;

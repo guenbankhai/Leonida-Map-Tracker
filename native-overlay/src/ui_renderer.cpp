@@ -199,7 +199,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     icons.setStyle(st.cfg.iconStyle);
     m_pinSprites.beginFrame();
     st.detailRect = {};
-    st.targetMarkerSetting = {};
+    st.popupPreviewRect = {};
     st.trackerRect = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 
     dc->BeginDraw();
@@ -244,22 +244,23 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
             renderDetailCard(dc, st, icons, tel);
         } else if (st.cfg.gamePins && st.cfg.pinInfo == PinInfo::Full &&
                    st.nativeMap.active && st.cfg.overlayEnabled && !st.menuOpen) {
-            renderPinPopup(dc, st, icons, tel);
+            renderPinPopup(dc, st, icons, tel, false);
         }
 
-        // 3. Compact Left-Side Control Menu (leaving the game's live native map visible beside it!)
-        if (st.menuOpen && st.setupOpen) {
-            renderSetup(dc, st, icons);
-        } else if (st.menuOpen && st.cfg.gamePins) {
-            renderPinMenu(dc, st, icons, tel);
-        } else if (st.menuOpen) {
-            renderControlMenu(dc, st, icons, tel);
-        }
+    }
 
-        // 4. Transient toast feedback
-        if (st.toastTimer > 0.0 && !st.toastText.empty() && !st.cfg.gamePins) {
-            renderToast(dc, st);
-        }
+    if (st.menuOpen && st.setupOpen) {
+        if (st.cfg.gamePins) renderPinPopup(dc, st, icons, tel, true);
+        renderSetup(dc, st, icons);
+    } else if (st.menuOpen && st.cfg.gamePins) {
+        renderPinMenu(dc, st, icons, tel);
+        renderPinPopup(dc, st, icons, tel, true);
+    } else if (st.menuOpen) {
+        renderControlMenu(dc, st, icons, tel);
+    }
+
+    if (!tel.screenFadedOut && st.toastTimer > 0.0 && !st.toastText.empty() && !st.cfg.gamePins) {
+        renderToast(dc, st);
     }
 
     dc->EndDraw();
@@ -1115,6 +1116,9 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
         tab(BTN_PIN_MODE_0 + mode, D2D1::RectF(x, tabTop, x + modeWidth, tabTop + tabHeight),
             tr(st, modeKeys[mode]), st.cfg.pinMode == mode);
     }
+    const float resetTop = tabTop + tabHeight + tabGap * 2.0f;
+    tab(BTN_RESET_POPUP, D2D1::RectF(inset, resetTop, right, resetTop + tabHeight),
+        tr(st, "pins.popup.reset"));
 
     st.rebuildMenuRows(tel);
     const auto list = D2D1::RectF(inset, listTop, right, listBottom);
@@ -1199,8 +1203,6 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
                 value = tr(st, on ? "pins.pin_info.full" : "pins.pin_info.simple");
             }
             if (row.settingId == SET_TARGET_MARKER) {
-                const auto hit = D2D1::RectF(r.left, std::max(r.top, list.top), r.right, std::min(r.bottom, list.bottom));
-                st.targetMarkerSetting = toDip(hit);
                 label(tr(st, "pins.target_marker"), labelX, valueRight - switchWidth - switchGap, ink);
                 drawPinSwitch(dc, valueRight, mid, st.cfg.targetMarker);
                 continue;
@@ -1229,22 +1231,27 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
 }
 
 void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
-                                const PlayerTelemetry& tel) {
+                                const PlayerTelemetry& tel, bool preview) {
     using namespace pin_look;
+    if (!m_pinBody) return;
     const auto ref = st.hoveredMarker;
-    if (!ref.valid() || std::none_of(st.visiblePins.begin(), st.visiblePins.end(),
-                                    [&](const ProjectedPin& pin) { return pin.ref == ref; })) return;
-    const auto* marker = st.data.getMarker(ref);
-    const auto* category = st.data.getCategory(ref);
-    if (!marker || !category || !m_pinBody) return;
+    const Marker* marker = nullptr;
+    const Category* category = nullptr;
+    if (!preview) {
+        if (!ref.valid() || std::none_of(st.visiblePins.begin(), st.visiblePins.end(),
+                                        [&](const ProjectedPin& pin) { return pin.ref == ref; })) return;
+        marker = st.data.getMarker(ref);
+        category = st.data.getCategory(ref);
+        if (!marker || !category) return;
+    }
     const auto& ds = st.data.mapgenie;
-    const auto& group = ds.groups[category->groupIndex];
-    const auto* region = ds.nearestRegion(marker->tx, marker->ty);
+    const auto* region = marker ? ds.nearestRegion(marker->tx, marker->ty) : nullptr;
     const float s = std::min(st.viewH / referenceHeight, st.viewW / (popupWidth + 2.0f * popupGap));
     if (s <= 0.0f) return;
 
     const float contentWidth = popupWidth - 2.0f * detailPad;
-    const auto& desc = marker->displayDescription();
+    const std::wstring_view desc = preview ? std::wstring_view(tr(st, "pins.popup.sample_body"))
+                                           : std::wstring_view(marker->displayDescription());
     Microsoft::WRL::ComPtr<IDWriteTextLayout> body;
     float bodyHeight = 0.0f;
     if (!desc.empty() && SUCCEEDED(m_dwrite->CreateTextLayout(desc.data(), static_cast<UINT32>(desc.size()),
@@ -1255,22 +1262,29 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
     const bool showTeleport = st.cfg.quickTeleportKey != 0;
     const float height = 2.0f * detailPad + 4.0f * bodyPitch + ruleHeight + 12.0f +
                          bodyHeight + (showTeleport ? bodyPitch : 0.0f);
-    const auto bounds = popupRect(st.viewW / s, st.viewH / s, st.mouseX / s, st.mouseY / s, popupWidth, height, popupGap);
+    const auto bounds = st.cfg.popup.rect(st.viewW / s, st.viewH / s, popupWidth, height, popupGap);
+    if (preview) {
+        st.popupPreviewRect = D2D1::RectF(bounds.left * s, bounds.top * s, bounds.right * s, bounds.bottom * s);
+        st.popupPreviewMargin = popupGap * s;
+    }
     dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s));
     m_brush->SetColor(raw(panel, panelAlpha));
     dc->FillRectangle(bounds, m_brush.Get());
     const float x = bounds.left + detailPad, right = bounds.right - detailPad;
     float y = bounds.top + detailPad;
-    drawMapGenieIcon(dc, icons, *category, x, y + (bodyPitch - detailIcon) / 2.0f, detailIcon);
-    drawPinText(dc, marker->displayTitle(), D2D1::RectF(x + detailIconGap, y, right, y + bodyPitch),
+    if (category) drawMapGenieIcon(dc, icons, *category, x, y + (bodyPitch - detailIcon) / 2.0f, detailIcon);
+    drawPinText(dc, preview ? std::wstring_view(tr(st, "pins.popup.sample_title")) : std::wstring_view(marker->displayTitle()),
+                D2D1::RectF(category ? x + detailIconGap : x, y, right, y + bodyPitch),
                 m_pinDetailTitle.Get(), titleTracking, raw(text));
     y += bodyPitch;
     auto line = [&](std::wstring_view label, D2D1_COLOR_F ink) {
         drawPinText(dc, label, D2D1::RectF(x, y, right, y + bodyPitch), m_pinRow.Get(), 0.0f, ink);
         y += bodyPitch;
     };
-    line(category->displayName() + L"  \u00B7  " + group.displayName(), raw(text));
-    line(std::wstring(tr(st, "pins.popup.region")) + L": " + (region ? region->wname : L"\u2013"), raw(muted));
+    line(preview ? std::wstring(tr(st, "pins.mode.loot"))
+                 : category->displayName() + L"  \u00B7  " + ds.groups[category->groupIndex].displayName(), raw(text));
+    line(std::wstring(tr(st, "pins.popup.region")) + L": " +
+         (preview ? L"Vice City" : region ? region->wname : L"\u2013"), raw(muted));
 
     const float solidRight = x + ruleSolid;
     m_brush->SetColor(raw(pink));
@@ -1287,11 +1301,11 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
         y += bodyHeight;
     }
 
-    std::wstring status = tr(st, marker->collectedCached ? "pins.popup.collected" : "pins.popup.not_collected");
+    std::wstring status = tr(st, marker && marker->collectedCached ? "pins.popup.collected" : "pins.popup.not_collected");
     double wx = 0.0, wy = 0.0;
-    st.markerWorldPos(*marker, wx, wy);
+    if (marker) st.markerWorldPos(*marker, wx, wy);
     status += L"  \u00B7  " + std::wstring(tr(st, "pins.popup.distance")) + L": ";
-    status += tel.valid ? formatDist(distanceMeters(tel.wx, tel.wy, wx, wy)) : L"\u2013";
+    status += preview ? L"120 m" : tel.valid ? formatDist(distanceMeters(tel.wx, tel.wy, wx, wy)) : L"\u2013";
     line(status, raw(text));
     if (showTeleport) {
         std::wstring hint = tr(st, "pins.popup.teleport");

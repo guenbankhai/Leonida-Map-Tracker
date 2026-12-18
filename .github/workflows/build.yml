@@ -45,11 +45,12 @@ jobs:
           leonida_native_verify.exe ..\assets || exit /b 1
           leonida_no_graphics_verify.exe ..\assets || exit /b 1
 
-      - name: Stage the game blip and position tables
+      - name: Stage the game pin data
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force build/LeonidaMap/data
-          Copy-Item assets/data/game_blip_types.txt, assets/data/exact_positions*.txt build/LeonidaMap/data/
+          New-Item -ItemType Directory -Force build/LeonidaMap/data/lang
+          Copy-Item assets/data/game_blip_types.txt, assets/data/exact_positions*.txt, assets/data/markers.vi.json build/LeonidaMap/data/
+          Copy-Item assets/data/lang/en.txt, assets/data/lang/fr.txt, assets/data/lang/vi.txt build/LeonidaMap/data/lang/
 
       - name: Keep the built mod
         uses: actions/upload-artifact@v4
@@ -57,5 +58,5 @@ jobs:
           name: LeonidaNativeMap-game-pins
           path: |
             build/LeonidaNativeMap.asi
-            build/LeonidaMap/data/*.txt
+            build/LeonidaMap/data/
           retention-days: 7
