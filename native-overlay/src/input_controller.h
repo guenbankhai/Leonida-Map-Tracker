@@ -51,7 +51,7 @@ bool windowsCursorUsableNow();
 // cannot be followed, and the game's is off the centre, where a controller leaves it.
 bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float viewW, float viewH, float& x, float& y);
 
-MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy, float radiusOverride = 0.0f);
+MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy);
 
 class InputController {
 public:

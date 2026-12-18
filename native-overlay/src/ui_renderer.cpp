@@ -213,7 +213,7 @@ void UiRenderer::projectGamePins(OverlayAppState& st) {
         float sx = 0.0f, sy = 0.0f;
         if (!st.nativeMap.projectWorldToDip(wx, wy, st.viewW, st.viewH, sx, sy)) continue;
         if (sx < -margin || sx > st.viewW + margin || sy < -margin || sy > st.viewH + margin) continue;
-        st.visiblePins.push_back({{i}, sx, sy, marker.collectedCached, hitRadius});
+        st.visiblePins.push_back({{i}, sx, sy, hitRadius});
     }
 }
 
@@ -281,10 +281,11 @@ void UiRenderer::drawPinSwitch(ID2D1DeviceContext* dc, float right, float mid, b
     const float left = right - switchWidth, top = mid - switchHeight / 2.0f;
     const float bottom = mid + switchHeight / 2.0f, radius = switchHeight / 2.0f;
     m_brush->SetColor(raw(switchEdge));
-    dc->FillRoundedRectangle(round(D2D1::RectF(left, top, right, bottom), radius), m_brush.Get());
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, top, right, bottom), radius, radius), m_brush.Get());
     m_brush->SetColor(on ? raw(pink) : raw(0xFFFFFF, switchOffAlpha));
-    const auto inner = round(D2D1::RectF(left + switchInset, top + switchInset, right - switchInset, bottom - switchInset),
-                             radius - switchInset);
+    const auto innerBounds = D2D1::RectF(left + switchInset, top + switchInset, right - switchInset, bottom - switchInset);
+    const float innerRadius = radius - switchInset;
+    const auto inner = D2D1::RoundedRect(innerBounds, innerRadius, innerRadius);
     if (on) dc->FillRoundedRectangle(inner, m_brush.Get());
     else dc->DrawRoundedRectangle(inner, m_brush.Get(), switchInset);
     const auto centre = D2D1::Point2F(on ? right - knobOnOffset : left + knobOffOffset, mid);
@@ -455,10 +456,10 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
             const auto minusRect = D2D1::RectF(valueLeft, buttonTop, valueLeft + stepWidth, buttonBottom);
             const auto plusRect = D2D1::RectF(valueRight - stepWidth, buttonTop, valueRight, buttonBottom);
             // Click targets must also stay within the scrolled list.
-            const auto step = [&](int button, D2D1_RECT_F bounds, std::wstring_view text) {
+            const auto step = [&](int button, D2D1_RECT_F bounds, std::wstring_view caption) {
                 bounds.top = std::max(bounds.top, list.top);
                 bounds.bottom = std::min(bounds.bottom, list.bottom);
-                if (bounds.bottom > bounds.top) tab(button, bounds, text);
+                if (bounds.bottom > bounds.top) tab(button, bounds, caption);
             };
             step(minus, minusRect, L"−");
             step(id, plusRect, L"+");

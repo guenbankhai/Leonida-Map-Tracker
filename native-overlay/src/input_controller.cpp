@@ -46,15 +46,14 @@ bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float 
     return true;
 }
 
-MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy, float radiusOverride) {
+MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy) {
     MarkerRef best{};
     float bestD2 = 0.0f;
     for (const auto& pin : pins) {
-        const float radius = radiusOverride > 0.0f ? radiusOverride : pin.hitRadius;
         const float dx = pin.sx - sx;
         const float dy = pin.sy - sy;
         const float d2 = dx * dx + dy * dy;
-        if (d2 <= radius * radius && (!best.valid() || d2 < bestD2)) {
+        if (d2 <= pin.hitRadius * pin.hitRadius && (!best.valid() || d2 < bestD2)) {
             bestD2 = d2;
             best = pin.ref;
         }
@@ -391,6 +390,12 @@ void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
                           rect.right - rect.left, rect.bottom - rect.top, st.popupPreviewMargin);
         return;
     }
+    if (st.nativeMap.active && st.cfg.overlayEnabled &&
+        !ptInRect(st.menuRect, x, y) && !overPopupPreview(st, x, y)) {
+        st.hoveredMarker = pickProjectedPin(st.visiblePins, x, y);
+    } else {
+        st.hoveredMarker = {};
+    }
 }
 
 void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y) {
@@ -451,6 +456,8 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, WPARA
         if (m_onToggleMenu) m_onToggleMenu(false);
     } else if (st.cfg.overlayToggleKey != 0 && vk == st.cfg.overlayToggleKey) {
         if (m_waysOverlay.take(KeyWays::Own, st.animTime)) executeButton(st, bridge, SET_OVERLAY_ENABLED);
+    } else if (vk != 0 && vk == st.cfg.quickCollectKey && st.nativeMap.active && st.cfg.overlayEnabled) {
+        performQuickCollect(st);
     } else if (vk == VK_OEM_4 || vk == VK_OEM_6) {
         if (m_waysSync.take(KeyWays::Own, st.animTime)) nudgeSyncDelay(st, vk == VK_OEM_4 ? -1 : 1);
     }

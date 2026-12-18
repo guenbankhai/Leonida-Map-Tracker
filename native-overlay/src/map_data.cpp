@@ -151,8 +151,7 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, const ProgressStor
             Marker m;
             m.id = jm.getInt("id");
             m.catId = static_cast<int>(jm.getInt("catId"));
-            auto it = catIdToIndex.find(m.catId);
-            if (it != catIdToIndex.end()) {
+            if (const auto it = catIdToIndex.find(m.catId); it != catIdToIndex.end()) {
                 m.catIndex = it->second;
             }
             m.progressKey = "mg:" + std::to_string(m.id);

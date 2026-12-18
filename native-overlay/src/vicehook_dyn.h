@@ -130,13 +130,10 @@ inline bool nativeAvailable(uint64_t id) {
 
 // Verified native IDs of the game (from 0x000NULL/vicehook sdk/inc/natives.h)
 namespace natives {
+constexpr uint64_t ID_IS_PED_SITTING_IN_ANY_VEHICLE = 0x124601077D955A79ull;
 constexpr uint64_t ID_PLAYER_PED_ID                     = 0x6471F11FF69D8A77ull;
 constexpr uint64_t ID_DOES_ENTITY_EXIST                 = 0xD1F0E9882BD42914ull;
 constexpr uint64_t ID_GET_ENTITY_COORDS                 = 0x6C660BB25792A0F9ull;
-constexpr uint64_t ID_GET_ENTITY_HEADING                = 0x91D0AAF83DCF226Aull;
-constexpr uint64_t ID_GET_ENTITY_SPEED                  = 0x5ACC207E04945AEFull;
-constexpr uint64_t ID_GET_GAMEPLAY_CAM_ROT              = 0xA7D6A859FDAD2D4Aull;
-constexpr uint64_t ID_IS_PED_SITTING_IN_ANY_VEHICLE     = 0x124601077D955A79ull;
 constexpr uint64_t ID_GET_VEHICLE_PED_IS_USING          = 0xE5D157829F6B52FEull;
 constexpr uint64_t ID_SET_ENTITY_COORDS_NO_OFFSET       = 0x53E25C7ADC65CCAEull;
 constexpr uint64_t ID_FREEZE_ENTITY_POSITION            = 0x294E68AB82610485ull;
@@ -181,13 +178,10 @@ constexpr uint64_t ID_SET_BLIP_LABEL_KEY                = 0xDDBB343E2839E45Eull;
 // REMOVE_BLIP(int* handle): reads the handle through the pointer and zeroes it
 constexpr uint64_t ID_REMOVE_BLIP                       = 0xB8555AB50D3C3625ull;
 
+inline BOOL isPedSittingInAnyVehicle(Ped ped) { return invoke<BOOL>(ID_IS_PED_SITTING_IN_ANY_VEHICLE, ped); }
 inline Ped playerPedId() { return invoke<Ped>(ID_PLAYER_PED_ID); }
 inline BOOL doesEntityExist(Entity e) { return invoke<BOOL>(ID_DOES_ENTITY_EXIST, e); }
 inline Vector3 getEntityCoords(Entity e, BOOL alive = FALSE) { return invoke<Vector3>(ID_GET_ENTITY_COORDS, e, alive); }
-inline float getEntityHeading(Entity e) { return invoke<float>(ID_GET_ENTITY_HEADING, e); }
-inline float getEntitySpeed(Entity e) { return invoke<float>(ID_GET_ENTITY_SPEED, e); }
-inline Vector3 getGameplayCamRot(int order = 2) { return invoke<Vector3>(ID_GET_GAMEPLAY_CAM_ROT, order); }
-inline BOOL isPedSittingInAnyVehicle(Ped p) { return invoke<BOOL>(ID_IS_PED_SITTING_IN_ANY_VEHICLE, p); }
 inline Vehicle getVehiclePedIsUsing(Ped p, BOOL p1 = FALSE) { return invoke<Vehicle>(ID_GET_VEHICLE_PED_IS_USING, p, p1); }
 inline void setEntityCoordsNoOffset(Entity e, Vector3 pos, BOOL xAxis = FALSE, BOOL yAxis = FALSE, BOOL zAxis = FALSE, float p5 = 0.0f) {
     invoke<void>(ID_SET_ENTITY_COORDS_NO_OFFSET, e, pos, xAxis, yAxis, zAxis, p5);

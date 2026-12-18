@@ -43,12 +43,7 @@ struct PlayerTelemetry {
     double wx = 0.0;
     double wy = 0.0;
     double wz = 0.0;
-    float pedHeadingRad = 0.0f;
-    float camHeadingRad = 0.0f;
-    float speedMs = 0.0f;
-    bool inVehicle = false;
     bool screenFadedOut = false;
-    uint64_t tickCount = 0;
     TargetWaypoint waypoint;
     TargetMarkerScreen targetMarker;
 };

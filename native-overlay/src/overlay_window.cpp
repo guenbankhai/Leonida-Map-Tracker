@@ -976,7 +976,7 @@ void OverlayWindow::threadMain() {
                 m_bridge->takeLiveMapGenieIds(liveMapGenieVersion, m_state.liveGamePinIds)) {
                 m_redraw.reset();
             }
-            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, uiDpi(), dt);
+            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
         }
 
         if (!m_visible) m_redraw.reset();
@@ -1003,7 +1003,7 @@ void OverlayWindow::threadMain() {
             else Sleep(4);
         } else if (ready) {
             if (m_state.nativeMap.active) ++drawn;
-            const float dpi = uiDpi();
+            const float dpi = m_dpi;
             m_d2dCtx->SetDpi(dpi, dpi);
             float viewW = static_cast<float>(m_width) * (96.0f / dpi);
             float viewH = static_cast<float>(m_height) * (96.0f / dpi);
@@ -1052,7 +1052,7 @@ LRESULT CALLBACK OverlayWindow::wndProcStatic(HWND hwnd, UINT msg, WPARAM wParam
 }
 
 LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    auto pxToDip = [this](int px) -> float { return static_cast<float>(px) * (96.0f / uiDpi()); };
+    auto pxToDip = [this](int px) -> float { return static_cast<float>(px) * (96.0f / m_dpi); };
 
     switch (msg) {
         case WM_CLOSE:

@@ -24,7 +24,6 @@
 #include "overlay_window.h"
 #include "shared_state.h"
 #include "teleport_plan.h"
-#include "update_check.h"
 #include "vicehook_dyn.h"
 
 namespace {
@@ -530,10 +529,7 @@ void scriptMain() {
             lmap::MapDataStore::wideToUtf8(dataDir.wstring()).c_str());
     g_overlay.start(g_module, dataDir, &g_bridge);
 
-    bool hasCamRot = vh::nativeAvailable(ID_GET_GAMEPLAY_CAM_ROT);
     bool hasFade   = vh::nativeAvailable(ID_IS_SCREEN_FADED_OUT);
-    bool hasSpeed  = vh::nativeAvailable(ID_GET_ENTITY_SPEED);
-    bool hasInVeh  = vh::nativeAvailable(ID_IS_PED_SITTING_IN_ANY_VEHICLE);
 
     // Collectibles the game can be asked about directly (cards, flamingos, book swaps).
     // Only on the build whose native table was checked, a few items per tick, repeated
@@ -840,7 +836,6 @@ void scriptMain() {
 
         // 3. Read player telemetry
         lmap::PlayerTelemetry tel{};
-        tel.tickCount = ticks;
         tel.screenFadedOut = hasFade ? (isScreenFadedOut() != FALSE) : false;
 
         vh::Ped ped = playerPedId();
@@ -851,10 +846,6 @@ void scriptMain() {
                 tel.wx = pos.x;
                 tel.wy = pos.y;
                 tel.wz = pos.z;
-                tel.pedHeadingRad = getEntityHeading(ped);
-                tel.camHeadingRad = hasCamRot ? getGameplayCamRot(2).z : tel.pedHeadingRad;
-                tel.speedMs = hasSpeed ? getEntitySpeed(ped) : 0.0f;
-                tel.inVehicle = hasInVeh ? (isPedSittingInAnyVehicle(ped) != FALSE) : false;
             }
         }
 

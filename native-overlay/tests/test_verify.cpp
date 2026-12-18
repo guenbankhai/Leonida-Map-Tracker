@@ -434,7 +434,7 @@ int main(int argc, char** argv) {
     // The hotkey uses the same icon hit as hover and consumes presses even during cooldown.
     {
         const lmap::MarkerRef ref{0};
-        const lmap::ProjectedPin pins[] = {{ref, 100.0f, 200.0f, false, 12.0f}};
+        const lmap::ProjectedPin pins[] = {{ref, 100.0f, 200.0f, 12.0f}};
         CHECK(lmap::pickProjectedPin(pins, 111.0f, 200.0f) == ref);
         CHECK(lmap::pickProjectedPin(pins, 112.0f, 200.0f) == ref);
         CHECK(!lmap::pickProjectedPin(pins, 113.0f, 200.0f).valid());
@@ -1747,12 +1747,13 @@ int main(int argc, char** argv) {
         using Load = lmap::ProgressLoad;
         lmap::ProgressStore full;
         CHECK(full.load(file, 0) == Load::Absent && full.collected.empty());
-        for (int i = 0; i < 300; ++i) full.collected.insert("mg:" + std::to_string(1090000 + i));
+        for (int i = 0; i < 299; ++i) full.collected.insert("mg:" + std::to_string(1090000 + i));
+        full.collected.insert("gs:42");
         CHECK(full.save(file) && !fs::exists(tmp) && !fs::exists(bak));
         full.collected.insert("mg:7");
         CHECK(full.save(file) && fs::exists(bak) && !fs::exists(tmp));
         lmap::ProgressStore again;
-        CHECK(again.load(file, 0) == Load::Read && again.collected == full.collected);
+        CHECK(again.load(file, 0) == Load::Read && again.collected == full.collected && again.isCollected("gs:42"));
         CHECK(again.load(bak, 0) == Load::Read && again.collected.size() == 300);
         const std::string good = get(file);
 
