@@ -88,13 +88,13 @@ def spatial_matches(markers, points, identity):
     rejected = Counter()
     for marker in markers:
         distances = [(math.hypot(marker["wx"] - p["x"], marker["wy"] - p["y"]), p) for p in points]
-        if sum(dist <= CLUSTER_RADIUS for dist, _ in distances) >= 2:
-            rejected["cluster"] += 1
-            continue
         candidates = [(dist, point["key"]) for dist, point in distances
                       if dist <= MAX_DISTANCE and identity(marker, point)]
         for dist, key in candidates:
             reverse[key].append((dist, marker["id"]))
+        if sum(dist <= CLUSTER_RADIUS for dist, _ in distances) >= 2:
+            rejected["cluster"] += 1
+            continue
         key = unique_closest(candidates)
         if key is None:
             rejected["tie" if candidates else "no match within 20 m"] += 1

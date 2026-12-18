@@ -313,17 +313,16 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
 
     // Candidate markers come from the dataset's world grid: only markers
     // inside the visible world rect (viewport + margin) are projected.
-    // The rect is in display world coords; markers are stored without the
-    // user's calibration offsets, so shift it back before querying. If the
-    // rect cannot be computed, fall back to scanning every marker.
+    // Include the stored coordinates of both exact pins and pins that still use the
+    // user's calibration offsets. If projection cannot bound the view, scan every marker.
     double rectMinWx = 0.0, rectMinWy = 0.0, rectMaxWx = 0.0, rectMaxWy = 0.0;
     const bool haveRect = st.nativeMap.visibleWorldRect(st.viewW, st.viewH, margin,
                                                         rectMinWx, rectMinWy, rectMaxWx, rectMaxWy);
     if (haveRect) {
-        rectMinWx -= st.cfg.offsetWx;
-        rectMaxWx -= st.cfg.offsetWx;
-        rectMinWy -= st.cfg.offsetWy;
-        rectMaxWy -= st.cfg.offsetWy;
+        rectMinWx -= std::max(0.0, st.cfg.offsetWx);
+        rectMaxWx -= std::min(0.0, st.cfg.offsetWx);
+        rectMinWy -= std::max(0.0, st.cfg.offsetWy);
+        rectMaxWy -= std::min(0.0, st.cfg.offsetWy);
     }
 
     // Reused across frames and datasets (queryWorldRect and the fallback clear it).
@@ -1833,14 +1832,15 @@ void UiRenderer::renderNearbyHud(ID2D1DeviceContext* dc, OverlayAppState& st, Ic
     std::vector<NearItem> nearItems;
     nearItems.reserve(64);
 
-    // World grid around the player (450 m reach): marker coords are the
-    // display coords minus the calibration offsets.
-    const double centerWx = tel.wx - st.cfg.offsetWx;
-    const double centerWy = tel.wy - st.cfg.offsetWy;
+    // Cover exact pins and pins moved into range by the user's calibration offsets.
+    const double minWx = tel.wx - 450.0 - std::max(0.0, st.cfg.offsetWx);
+    const double maxWx = tel.wx + 450.0 - std::min(0.0, st.cfg.offsetWx);
+    const double minWy = tel.wy - 450.0 - std::max(0.0, st.cfg.offsetWy);
+    const double maxWy = tel.wy + 450.0 - std::min(0.0, st.cfg.offsetWy);
     std::vector<int> candidates;
     auto scanDs = [&](const Dataset& ds) {
         if (!ds.loaded) return;
-        ds.queryWorldRect(centerWx - 450.0, centerWy - 450.0, centerWx + 450.0, centerWy + 450.0, candidates);
+        ds.queryWorldRect(minWx, minWy, maxWx, maxWy, candidates);
         for (int i : candidates) {
             const auto& m = ds.markers[i];
             if (m.catIndex >= 0 && !ds.categories[m.catIndex].enabled) continue;
