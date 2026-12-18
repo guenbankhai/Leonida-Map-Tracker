@@ -301,7 +301,8 @@ void ProgressStore::salvage(const std::string& text, std::unordered_set<std::str
     }
 }
 
-ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD waitMs) {
+ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD waitMs,
+                                 BackgroundWriter* writer, bool restore) {
     collected.clear();
     std::string content, other;
     const FileRead read = readWholeFile(jsonPath, content, waitMs);
@@ -330,12 +331,17 @@ ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD wa
         GetLocalTime(&t);
         wchar_t suffix[64];
         std::swprintf(suffix, 64, L".damaged-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-        CopyFileW(jsonPath.c_str(), withSuffix(jsonPath, suffix).c_str(), FALSE);
+        const auto damaged = withSuffix(jsonPath, suffix);
+        if (writer) writer->submit(damaged, content);
+        else CopyFileW(jsonPath.c_str(), damaged.c_str(), FALSE);
         collected.clear();
         salvage(content, collected);
         if (readWholeFile(bak, other, waitMs) == FileRead::Read) salvage(other, collected);
     }
-    if (!collected.empty()) writeWholeFile(jsonPath, text());  // the .bak stays as it is
+    if (restore && !collected.empty()) {
+        if (writer) writer->submit(jsonPath, text());
+        else writeWholeFile(jsonPath, text());  // the .bak stays as it is
+    }
     return ProgressLoad::Damaged;
 }
 
@@ -352,10 +358,10 @@ std::string ProgressStore::text() const {
     return out + "]}";
 }
 
-bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath) {
+bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath, BackgroundWriter* writer) {
     if (m_locked) {  // what it holds was never read: taken in first
         ProgressStore disk;
-        if (disk.load(jsonPath, 0) == ProgressLoad::Locked) return false;
+        if (disk.load(jsonPath, 0, writer, !writer) == ProgressLoad::Locked) return false;
         m_locked = false;
         m_merged = true;
         collected.insert(disk.collected.begin(), disk.collected.end());

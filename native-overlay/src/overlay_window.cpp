@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <unordered_map>
 
@@ -516,6 +517,15 @@ void OverlayWindow::threadMain() {
             }
         }
     }
+    std::unordered_set<uint32_t> probeKnownSprites;
+    bool probeFileWritten = false;
+    if (m_state.cfg.blipProbe) {
+        std::ifstream spriteFile(m_state.baseDir.parent_path().parent_path() / "scripts" / "lib" / "game_ui_sprites.luau");
+        std::string sprites((std::istreambuf_iterator<char>(spriteFile)), std::istreambuf_iterator<char>());
+        for (size_t at = sprites.find("0x"); at != std::string::npos; at = sprites.find("0x", at + 2)) {
+            probeKnownSprites.insert(static_cast<uint32_t>(std::strtoul(sprites.c_str() + at + 2, nullptr, 16)));
+        }
+    }
     const auto dupesPath = m_state.baseDir / "game_dupes.txt";
     std::unordered_set<int64_t> gameDupes;
     const auto loadGameDupes = [&]() {
@@ -542,7 +552,7 @@ void OverlayWindow::threadMain() {
     if (m_bridge) m_bridge->gameSyncEnabled.store(m_state.cfg.gameSync, std::memory_order_relaxed);
     LearnedItems learnedItems;
     constexpr double kLearnMaxDist = 25.0;  // a farther match ticks the marker but is not remembered
-    learnedItems.load(m_state.baseDir / "learned_items.txt");
+    learnedItems.load(m_state.baseDir / "learned_items.txt", &writer);
     vh::log("Game sync: %zu known items, %zu learnt by position, %s", gameItems.items().size(),
             learnedItems.size(), m_state.cfg.gameSync ? "enabled" : "disabled in settings");
     std::vector<uint32_t> foundHashes;
@@ -664,6 +674,8 @@ void OverlayWindow::threadMain() {
     bool targetPickDirty = true;
     double perfReportSec = 0.0;
     TargetWaypoint lastTargetWaypoint;
+    std::optional<TargetMarkerWorld> publishedTarget;
+    uint64_t targetRevision = 0;
     int targetPinMode = -1;
     AutoSyncDelay autoSync;
     bool frameGen = false;
@@ -748,6 +760,9 @@ void OverlayWindow::threadMain() {
         // position when they were already found at load: only their learnt marker, or a whole pool
         // the game reports complete, can be ticked then.
         if (m_bridge) {
+            if (auto state = m_bridge->takeSyncState()) {
+                writer.submit(m_state.baseDir / "sync_state.txt", std::move(*state));
+            }
             foundHashes.clear();
             m_bridge->takeFound(foundHashes);
             foundAt.clear();
@@ -862,8 +877,11 @@ void OverlayWindow::threadMain() {
                     world = TargetMarkerWorld{wx, wy, marker->wz, tel.waypoint};
                 }
             }
-            const auto revision = m_bridge->setTargetMarker(world);
-            m_state.targetMarkerScreen = world && tel.targetMarker.revision == revision ? tel.targetMarker : TargetMarkerScreen{};
+            if (world != publishedTarget) {
+                publishedTarget = world;
+                targetRevision = m_bridge->setTargetMarker(world);
+            }
+            m_state.targetMarkerScreen = world && tel.targetMarker.revision == targetRevision ? tel.targetMarker : TargetMarkerScreen{};
         }
         m_screenFaded = tel.screenFadedOut;
         const bool pictureBeforeInput = overlayHasPicture(m_state, m_screenFaded);
@@ -931,6 +949,49 @@ void OverlayWindow::threadMain() {
         if (m_bridge) {
             m_bridge->scanServiceBlips.store(m_state.cfg.pinMode == Config::kServicesPinMode,
                                              std::memory_order_relaxed);
+            for (const auto& scan : m_bridge->takeResearchBlips()) {
+                std::ofstream out(m_state.baseDir / "blip_probe.txt", probeFileWritten ? std::ios::app : std::ios::trunc);
+                probeFileWritten = true;
+                char line[256];
+                std::snprintf(line, sizeof(line),
+                              "# run %d: player (%.1f, %.1f, %.1f), pool count %u, %zu game blips, %zu of the mod left out, %u slots unreadable\n",
+                              scan.run, scan.player.wx, scan.player.wy, scan.player.wz, scan.poolCount, scan.blips.size(), scan.own, scan.unreadable);
+                out << line << scan.fow << "# handle style category sprite x y z sprite_known nearest_mapgenie_category distance_m\n";
+                std::map<uint32_t, int> byStyle, bySprite, byCategory;
+                int atOrigin = 0;
+                for (const auto& b : scan.blips) {
+                    ++byStyle[b.style];
+                    ++bySprite[b.sprite];
+                    ++byCategory[b.category];
+                    if (b.x == 0.0f && b.y == 0.0f) {
+                        ++atOrigin;
+                        continue;
+                    }
+                    const lmap::ProbeMatch match = lmap::nearestMarker(m_state.data.mapgenie, b.x, b.y, 60.0);
+                    const lmap::Marker* m = match.marker >= 0 ? &m_state.data.mapgenie.markers[static_cast<size_t>(match.marker)] : nullptr;
+                    const std::string nearText = m && m->catIndex >= 0
+                        ? m_state.data.mapgenie.categories[static_cast<size_t>(m->catIndex)].name + " " + std::to_string(static_cast<int>(std::lround(match.dist)))
+                        : "- -";
+                    std::snprintf(line, sizeof(line), "%08X %08X %08X %08X %.1f %.1f %.1f %d ", b.handle, b.style, b.category,
+                                  b.sprite, b.x, b.y, b.z,
+                                  probeKnownSprites.empty() ? -1 : b.sprite == 0 ? 0 : static_cast<int>(probeKnownSprites.count(b.sprite)));
+                    out << line << nearText << '\n';
+                }
+                auto summary = [&out](const char* name, const std::map<uint32_t, int>& counts) {
+                    out << "# by " << name << ':';
+                    char item[32];
+                    for (const auto& [key, n] : counts) {
+                        std::snprintf(item, sizeof(item), " %08X=%d", key, n);
+                        out << item;
+                    }
+                    out << '\n';
+                };
+                summary("style", byStyle);
+                summary("sprite", bySprite);
+                summary("category", byCategory);
+                out << "# at (0, 0), left out: " << atOrigin << "\n\n";
+                vh::log("Blip probe: run %d written to blip_probe.txt", scan.run);
+            }
             for (const auto& scan : m_bridge->takeServiceBlips()) {
                 const size_t beforeLoad = gameDupes.size();
                 if (!gameDupesLoaded) gameDupesLoaded = loadGameDupes();
@@ -1091,7 +1152,7 @@ void OverlayWindow::threadMain() {
             m_ui.setBackdrop(m_state.menuOpen ? 1.0f / 255.0f : 0.0f);
             const bool measure = m_bridge && m_bridge->perf.enabled;
             const auto drawStart = measure ? qpcNow() : 0;
-            m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH);
+            m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH, false);
             if (measure) m_bridge->perf.elapsed(PerfLog::Draw, drawStart);
             const auto presentStart = measure ? qpcNow() : 0;
             HRESULT hr = m_copyMode ? (presentCopy() ? S_OK : E_FAIL) : m_swapChain->Present(1, 0);

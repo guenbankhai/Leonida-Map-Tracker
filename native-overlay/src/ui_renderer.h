@@ -15,7 +15,7 @@ public:
     void shutdown();
 
     void render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
-                const PlayerTelemetry& tel, float viewW, float viewH);
+                const PlayerTelemetry& tel, float viewW, float viewH, bool projectPins = true);
 
     // Alpha of the black the picture starts from (0: see-through)
     void setBackdrop(float alpha) { m_backdrop = alpha; }

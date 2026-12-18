@@ -41,6 +41,7 @@ public:
         std::lock_guard lock(m_mutex);
         auto& series = m_series[phase];
         ++series.count;
+        series.total += value;
         series.peak = std::max(series.peak, value);
         const uint64_t bucket = value < 100 ? value : 100 + (value - 100) / 50;
         ++series.buckets[std::min<uint64_t>(bucket, series.buckets.size() - 1)];
@@ -70,14 +71,15 @@ public:
                 }
                 return series.peak;
             };
-            vh::log("Perf %s count=%llu p50=%llu p95=%llu max=%llu", names[i],
-                    series.count, percentile(50), percentile(95), series.peak);
+            vh::log("Perf %s count=%llu p50=%llu p95=%llu max=%llu total=%llu", names[i],
+                    series.count, percentile(50), percentile(95), series.peak, series.total);
         }
     }
 private:
     struct Series {
         std::array<uint64_t, 256> buckets{};
         uint64_t count = 0;
+        uint64_t total = 0;
         uint64_t peak = 0;
     };
     std::mutex m_mutex;

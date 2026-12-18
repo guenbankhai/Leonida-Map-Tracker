@@ -130,11 +130,15 @@ void UiRenderer::shutdown() {
 }
 
 void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
-                        const PlayerTelemetry& tel, float viewW, float viewH) {
+                        const PlayerTelemetry& tel, float viewW, float viewH, bool projectPins) {
     st.viewW = viewW;
     st.viewH = viewH;
     st.buttons.clear();
     st.popupPreviewRect = {};
+    if (projectPins) {
+        if (st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut) projectGamePins(st);
+        else st.visiblePins.clear();
+    }
 
     dc->BeginDraw();
     dc->SetTransform(D2D1::Matrix3x2F::Identity());

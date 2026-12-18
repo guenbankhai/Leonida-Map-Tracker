@@ -340,7 +340,7 @@ int MapDataStore::loadPinModes(const std::filesystem::path& path) {
 
 bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     progressPath = baseDir / "progress.json";
-    const ProgressLoad read = progress.load(progressPath);
+    const ProgressLoad read = progress.load(progressPath, 3000, writer);
     if (read == ProgressLoad::Damaged) {
         progressNotice = progress.collected.empty() ? ProgressNotice::Lost : ProgressNotice::Recovered;
         progressRecovered = static_cast<int>(progress.collected.size());
@@ -465,9 +465,11 @@ bool MapDataStore::toggleCollected(const MarkerRef& ref) {
 
 bool MapDataStore::saveProgress(int tries) {
     std::lock_guard<std::mutex> lk(m_saveMtx);
-    const bool saved = writer ? progress.mergeBeforeSave(progressPath) &&
-                                  writer->submit(progressPath, progress.text(), true)
-                              : progress.save(progressPath, tries);
+    const bool saved = writer ? progress.mergeBeforeSave(progressPath, writer) &&
+        writer->submit(progressPath, progress.text(), true, [](const std::string& disk) {
+            std::unordered_set<std::string> keys;
+            return ProgressStore::parse(disk, keys);
+        }) : progress.save(progressPath, tries);
     if (progress.takeMerged()) {
         ++collectedRevision;
         mapgenie.recountCollected(progress);

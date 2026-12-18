@@ -1,4 +1,5 @@
 #include "game_sync.h"
+#include "background_writer.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -196,12 +197,14 @@ std::string statProbeGroup(const std::string& label) {
     return label.substr(0, dot);
 }
 
-void LearnedItems::load(const std::filesystem::path& path) {
+void LearnedItems::load(const std::filesystem::path& path, BackgroundWriter* writer) {
     m_path = path;
+    m_writer = writer;
     m_keys.clear();
-    std::ifstream f(path);
+    m_writable = readWholeFile(path, m_fileText) != FileRead::Locked;
+    std::istringstream f(m_fileText);
     std::string line;
-    while (f.is_open() && std::getline(f, line)) {
+    while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream in(line);
         std::string hashHex, key;
@@ -220,18 +223,19 @@ const std::string* LearnedItems::find(uint32_t hash) const {
 
 bool LearnedItems::add(uint32_t hash, const std::string& key) {
     if (key.empty() || !m_keys.emplace(hash, key).second) return false;
-    if (m_path.empty()) return true;
-    std::error_code ec;
-    const bool fresh = !std::filesystem::exists(m_path, ec);
-    std::ofstream f(m_path, std::ios::app);
-    if (!f.is_open()) return true;
-    if (fresh) {
-        f << "# Learnt by LeonidaNativeMap: game id of a collectible matched by position -> its map marker.\n"
-             "# A wrong line can be deleted; the pair is learnt again at the next pickup of that item.\n";
+    if (m_path.empty() || !m_writable) return true;
+    if (m_fileText.empty()) {
+        m_fileText =
+            "# Learnt by LeonidaNativeMap: game id of a collectible matched by position -> its map marker.\r\n"
+            "# A wrong line can be deleted; the pair is learnt again at the next pickup of that item.\r\n";
+    } else if (m_fileText.back() != '\n') {
+        m_fileText += "\r\n";
     }
     char hex[9];
     std::snprintf(hex, sizeof(hex), "%08X", hash);
-    f << hex << ' ' << key << '\n';
+    m_fileText += std::string(hex) + ' ' + key + "\r\n";
+    if (m_writer) m_writer->submit(m_path, m_fileText);
+    else writeWholeFile(m_path, m_fileText);
     return true;
 }
 

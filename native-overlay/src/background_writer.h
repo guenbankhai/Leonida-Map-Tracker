@@ -20,11 +20,13 @@ public:
     BackgroundWriter(const BackgroundWriter&) = delete;
     BackgroundWriter& operator=(const BackgroundWriter&) = delete;
 
-    bool submit(const std::filesystem::path& path, std::string text, bool backup = false) {
+    using ValidatePrevious = bool (*)(const std::string&);
+    bool submit(const std::filesystem::path& path, std::string text, bool backup = false,
+                ValidatePrevious validatePrevious = nullptr) {
         std::lock_guard lock(m_mutex);
         if (m_stopping) return false;
         auto& job = m_pending[path];
-        job = {std::move(text), backup, Clock::now() + m_debounce};
+        job = {std::move(text), backup, validatePrevious, Clock::now() + m_debounce};
         m_ready.notify_one();
         return true;
     }
@@ -48,6 +50,7 @@ private:
     struct Job {
         std::string text;
         bool backup = false;
+        ValidatePrevious validatePrevious = nullptr;
         Clock::time_point due;
     };
     void run() {
@@ -70,8 +73,9 @@ private:
             const auto& job = work.mapped();
             std::string disk;
             const auto read = readWholeFile(path, disk);
-            const bool saved = read != FileRead::Locked &&
-                ((read == FileRead::Read && disk == job.text) || writeWholeFile(path, job.text, job.backup));
+            const bool unchanged = read == FileRead::Read && disk == job.text;
+            const bool backUp = job.backup && (!job.validatePrevious || (!unchanged && job.validatePrevious(disk)));
+            const bool saved = read != FileRead::Locked && (unchanged || writeWholeFile(path, job.text, backUp));
             lock.lock();
             auto& failures = m_failures[path];
             if (saved) {

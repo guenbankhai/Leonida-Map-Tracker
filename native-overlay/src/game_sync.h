@@ -9,6 +9,8 @@
 
 namespace lmap {
 
+class BackgroundWriter;
+
 // Game collectible hash -> progress key of the matching map marker (data/game_items.txt,
 // built by scripts/build_game_item_map.py).
 struct GameItem {
@@ -226,7 +228,7 @@ private:
 class LearnedItems {
 public:
     // Reads the file if there is one and remembers its path for add().
-    void load(const std::filesystem::path& path);
+    void load(const std::filesystem::path& path, BackgroundWriter* writer = nullptr);
     const std::string* find(uint32_t hash) const;
     // Keeps the pair and appends it to the file; false if the id was already known.
     bool add(uint32_t hash, const std::string& key);
@@ -234,6 +236,9 @@ public:
 
 private:
     std::filesystem::path m_path;
+    BackgroundWriter* m_writer = nullptr;
+    std::string m_fileText;
+    bool m_writable = true;
     std::unordered_map<uint32_t, std::string> m_keys;
 };
 

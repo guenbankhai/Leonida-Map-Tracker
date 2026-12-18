@@ -96,10 +96,11 @@ struct ProgressStore {
         return true;
     }
 
-    ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000);
+    ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000,
+                      BackgroundWriter* writer = nullptr, bool restore = true);
     // False: not written, the file is as it was. The file it replaces is kept as "<name>.bak".
     bool save(const std::filesystem::path& jsonPath, int tries = 6);
-    bool mergeBeforeSave(const std::filesystem::path& jsonPath);
+    bool mergeBeforeSave(const std::filesystem::path& jsonPath, BackgroundWriter* writer = nullptr);
     // True once after a save that first had to take in a file locked until then.
     bool takeMerged() { return std::exchange(m_merged, false); }
 

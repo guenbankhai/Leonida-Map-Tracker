@@ -135,6 +135,7 @@ struct SharedBridge {
     std::atomic<bool> gameSyncEnabled{true};
     std::mutex foundMtx;
     std::vector<uint32_t> foundHashes;
+    std::optional<std::string> syncState;
 
     // Items matched by position: hash plus where the player stood when the game first reported it.
     struct FoundAt {
@@ -161,6 +162,28 @@ struct SharedBridge {
         std::vector<std::vector<ProbeBlip>> scans;
         scans.swap(serviceBlipScans);
         return scans;
+    }
+
+    struct ResearchBlips {
+        int run = 0;
+        uint32_t poolCount = 0;
+        size_t own = 0;
+        uint32_t unreadable = 0;
+        PlayerTelemetry player;
+        std::string fow;
+        std::vector<ProbeBlip> blips;
+    };
+    std::vector<ResearchBlips> researchBlipScans;
+
+    void pushResearchBlips(ResearchBlips result) {
+        std::lock_guard lock(serviceBlipMtx);
+        researchBlipScans.push_back(std::move(result));
+        overlayWake.signal();
+    }
+
+    std::vector<ResearchBlips> takeResearchBlips() {
+        std::lock_guard lock(serviceBlipMtx);
+        return std::exchange(researchBlipScans, {});
     }
 
     // The overlay thread publishes the marker targets, the script thread keeps their game blips.
@@ -271,10 +294,22 @@ struct SharedBridge {
         return true;
     }
 
+    void setSyncState(std::string text) {
+        std::lock_guard lock(foundMtx);
+        syncState = std::move(text);
+        overlayWake.signal();
+    }
+
+    std::optional<std::string> takeSyncState() {
+        std::lock_guard lock(foundMtx);
+        return std::exchange(syncState, std::nullopt);
+    }
+
     void pushFoundAt(uint32_t hash, double wx, double wy, std::vector<std::pair<double, double>> trail = {}) {
         std::lock_guard<std::mutex> lk(foundMtx);
+        const bool notify = foundAt.empty() && foundHashes.empty();
         foundAt.push_back({hash, wx, wy, std::move(trail)});
-        overlayWake.signal();
+        if (notify) overlayWake.signal();
     }
 
     void takeFoundAt(std::vector<FoundAt>& out) {
@@ -285,8 +320,9 @@ struct SharedBridge {
 
     void pushFound(uint32_t hash) {
         std::lock_guard<std::mutex> lk(foundMtx);
+        const bool notify = foundAt.empty() && foundHashes.empty();
         foundHashes.push_back(hash);
-        overlayWake.signal();
+        if (notify) overlayWake.signal();
     }
 
     void takeFound(std::vector<uint32_t>& out) {
@@ -302,7 +338,6 @@ struct SharedBridge {
 
     void clearTargetTelemetry() {
         std::lock_guard<std::mutex> lock(telemetryMtx);
-        telemetry.waypoint = {};
         telemetry.targetMarker = {};
     }
 
