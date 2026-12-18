@@ -20,8 +20,9 @@ public:
     // Alpha of the black the picture starts from (0: see-through)
     void setBackdrop(float alpha) { m_backdrop = alpha; }
 
-private:
     void projectGamePins(OverlayAppState& st);
+
+private:
     void renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons);
     void renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                         const PlayerTelemetry& tel, bool preview);

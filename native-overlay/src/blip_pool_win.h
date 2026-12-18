@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <algorithm>
 #include <cstring>
 #include "blip_probe.h"
 
@@ -42,7 +43,8 @@ inline const char* blipPoolError(PoolRead result) {
 // Read-only walk of the game's blip pool (kBlipPoolRva). No C++ object to unwind in here:
 // a fault ends the walk under SEH instead of the game.
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,
-                      size_t* count, uint32_t* unreadable) {
+                      size_t* count, uint32_t* unreadable, uint32_t* cursor = nullptr,
+                      uint32_t slots = kBlipPoolMaxCount) {
     *count = 0;
     *unreadable = 0;
     __try {
@@ -50,17 +52,24 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
         if (!blipMemoryReadable(poolGlobal, sizeof(uintptr_t), cache)) return PoolRead::NoPool;
         const uintptr_t pool = *reinterpret_cast<const uintptr_t*>(poolGlobal);
         if (pool == 0 || !blipMemoryReadable(pool, 0x34u, cache)) return PoolRead::NoPool;
-        std::memcpy(&header->entries, reinterpret_cast<const void*>(pool + 0x00u), sizeof(header->entries));
-        std::memcpy(&header->stride, reinterpret_cast<const void*>(pool + 0x08u), sizeof(header->stride));
-        std::memcpy(&header->count, reinterpret_cast<const void*>(pool + 0x0Cu), sizeof(header->count));
-        std::memcpy(&header->flags, reinterpret_cast<const void*>(pool + 0x28u), sizeof(header->flags));
-        std::memcpy(&header->mask, reinterpret_cast<const void*>(pool + 0x30u), sizeof(header->mask));
-        if (!blipPoolLayoutOk(*header)) return PoolRead::Layout;
+        BlipPoolHeader current{};
+        std::memcpy(&current.entries, reinterpret_cast<const void*>(pool + 0x00u), sizeof(header->entries));
+        std::memcpy(&current.stride, reinterpret_cast<const void*>(pool + 0x08u), sizeof(header->stride));
+        std::memcpy(&current.count, reinterpret_cast<const void*>(pool + 0x0Cu), sizeof(header->count));
+        std::memcpy(&current.flags, reinterpret_cast<const void*>(pool + 0x28u), sizeof(header->flags));
+        std::memcpy(&current.mask, reinterpret_cast<const void*>(pool + 0x30u), sizeof(header->mask));
+        if (!blipPoolLayoutOk(current)) return PoolRead::Layout;
+        if (cursor && *cursor != 0 && (header->entries != current.entries || header->stride != current.stride ||
+            header->count != current.count || header->flags != current.flags || header->mask != current.mask))
+            return PoolRead::Layout;
+        *header = current;
         if (!blipMemoryReadable(static_cast<uintptr_t>(header->flags), header->count * sizeof(uint32_t), cache)) {
             return PoolRead::Layout;
         }
         const auto* flags = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(header->flags));
-        for (uint32_t i = 0; i < header->count && *count < cap; ++i) {
+        uint32_t i = cursor ? *cursor : 0;
+        const auto end = std::min(header->count, i + slots);
+        for (; i < end && *count < cap; ++i) {
             if (!blipSlotUsed(flags[i], header->mask)) continue;
             const uintptr_t blip = static_cast<uintptr_t>(header->entries) + static_cast<uintptr_t>(i) * header->stride;
             if (!blipMemoryReadable(blip, header->stride, cache)) {
@@ -87,6 +96,7 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
                 std::memcpy(&b.sprite, reinterpret_cast<const void*>(sprite + 0x08u), sizeof(b.sprite));
             }
         }
+        if (cursor) *cursor = i;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return PoolRead::Fault;
     }

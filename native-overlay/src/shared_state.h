@@ -12,6 +12,8 @@
 #include <vector>
 #include "blip_probe.h"
 #include "config.h"
+#include "perf_log.h"
+#include <memory>
 #include "game_sync.h"
 #include "teleport_plan.h"
 
@@ -57,7 +59,22 @@ struct TeleportRequest {
     std::string failedText;  // no ground found, the player is back where they were
 };
 
+class GameItemMap;
+
 struct SharedBridge {
+    struct OverlayWake {
+        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        ~OverlayWake() { if (event) CloseHandle(event); }
+        void signal() const { if (event) SetEvent(event); }
+    } overlayWake;
+    std::atomic<bool> startupReady{false};
+    std::atomic<bool> pauseKeyPressed{false};
+    std::atomic<bool> popupDistanceNeeded{false};
+    std::atomic<bool> targetWorldAvailable{false};
+    std::atomic<uint64_t> gameLoads{0};
+    std::shared_ptr<const GameItemMap> gameItems;
+    std::unordered_set<uint32_t> serviceSprites;
+    PerfLog perf;
     void* gameBase = nullptr;
     uint32_t gameVersion = 0;
 
@@ -73,6 +90,7 @@ struct SharedBridge {
         std::lock_guard<std::mutex> lock(targetMarkerMtx);
         if (targetMarker != marker) {
             targetMarker = marker;
+            targetWorldAvailable.store(marker.has_value(), std::memory_order_relaxed);
             ++targetMarkerRevision;
         }
         return targetMarkerRevision;
@@ -133,9 +151,10 @@ struct SharedBridge {
     std::mutex serviceBlipMtx;
     std::vector<std::vector<ProbeBlip>> serviceBlipScans;
 
-    void pushServiceBlips(const std::vector<ProbeBlip>& blips) {
+    void pushServiceBlips(std::vector<ProbeBlip> blips) {
         std::lock_guard<std::mutex> lk(serviceBlipMtx);
-        serviceBlipScans.push_back(blips);
+        serviceBlipScans.push_back(std::move(blips));
+        overlayWake.signal();
     }
     std::vector<std::vector<ProbeBlip>> takeServiceBlips() {
         std::lock_guard<std::mutex> lk(serviceBlipMtx);
@@ -170,6 +189,8 @@ struct SharedBridge {
     };
     std::mutex pinIconMtx;
     uint64_t pinIconAsked = 0;
+    std::atomic<uint64_t> publishedIconRequest{0};
+    std::atomic<uint64_t> publishedIconsMade{0};
     std::vector<PinIcon> pinIconsAsked;
     uint64_t pinIconMade = 0;
     std::unordered_map<int, uint32_t> pinIconSprites;  // category id -> sprite hash, of pinIconMade
@@ -177,37 +198,41 @@ struct SharedBridge {
     uint64_t askPinIcons(std::vector<PinIcon>&& icons) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
         pinIconsAsked = std::move(icons);
-        return ++pinIconAsked;
+        publishedIconRequest.store(++pinIconAsked, std::memory_order_release);
+        return pinIconAsked;
     }
     // True (and out filled) when new icons were asked since seen
     bool takePinIconsAsked(uint64_t& seen, std::vector<PinIcon>& out) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
         if (seen == pinIconAsked) return false;
         seen = pinIconAsked;
-        out = pinIconsAsked;
+        out = std::move(pinIconsAsked);
         return true;
     }
     void setPinIconsMade(uint64_t asked, std::unordered_map<int, uint32_t>&& sprites) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
         pinIconMade = asked;
         pinIconSprites = std::move(sprites);
+        publishedIconsMade.store(asked, std::memory_order_release);
+        overlayWake.signal();
     }
     // The request the sprites answer, 0 before any
     uint64_t pinIconsMade(std::unordered_map<int, uint32_t>& out) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
-        out = pinIconSprites;
+        if (pinIconMade != 0) out = pinIconSprites;
         return pinIconMade;
     }
     std::mutex gamePinsMtx;
     std::vector<GamePinTarget> gamePinTargets;
     uint64_t gamePinsVersion = 0;
     bool gamePinsDimCollected = false;
+    std::atomic<uint64_t> publishedPinVersion{0};
 
     void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false) {
         std::lock_guard<std::mutex> lk(gamePinsMtx);
         gamePinTargets = std::move(targets);
         gamePinsDimCollected = dimCollected;
-        ++gamePinsVersion;
+        publishedPinVersion.store(++gamePinsVersion, std::memory_order_release);
     }
 
     // True (and out filled) when the list changed since seenVersion.
@@ -215,7 +240,7 @@ struct SharedBridge {
         std::lock_guard<std::mutex> lk(gamePinsMtx);
         if (seenVersion == gamePinsVersion) return false;
         seenVersion = gamePinsVersion;
-        out = gamePinTargets;
+        out = std::move(gamePinTargets);
         if (dimCollected) *dimCollected = gamePinsDimCollected;
         return true;
     }
@@ -231,6 +256,13 @@ struct SharedBridge {
         ++liveMapGenieVersion;
     }
 
+    void changeLiveMapGenieIds(const std::vector<int64_t>& added, const std::vector<int64_t>& removed) {
+        std::lock_guard lock(gamePinsMtx);
+        for (const auto id : removed) liveMapGenieIds.erase(id);
+        for (const auto id : added) liveMapGenieIds.insert(id);
+        ++liveMapGenieVersion;
+    }
+
     bool takeLiveMapGenieIds(uint64_t& seen, std::unordered_set<int64_t>& out) {
         std::lock_guard<std::mutex> lk(gamePinsMtx);
         if (seen == liveMapGenieVersion) return false;
@@ -242,6 +274,7 @@ struct SharedBridge {
     void pushFoundAt(uint32_t hash, double wx, double wy, std::vector<std::pair<double, double>> trail = {}) {
         std::lock_guard<std::mutex> lk(foundMtx);
         foundAt.push_back({hash, wx, wy, std::move(trail)});
+        overlayWake.signal();
     }
 
     void takeFoundAt(std::vector<FoundAt>& out) {
@@ -253,6 +286,7 @@ struct SharedBridge {
     void pushFound(uint32_t hash) {
         std::lock_guard<std::mutex> lk(foundMtx);
         foundHashes.push_back(hash);
+        overlayWake.signal();
     }
 
     void takeFound(std::vector<uint32_t>& out) {

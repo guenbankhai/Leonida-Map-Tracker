@@ -101,6 +101,8 @@ inline void push(const T& v) {
     }
 }
 
+inline thread_local uint32_t* nativeCallCounter = nullptr;
+
 template <typename R, typename... Args>
 inline R invoke(uint64_t id, Args... args) {
     auto& a = api();
@@ -108,6 +110,7 @@ inline R invoke(uint64_t id, Args... args) {
         if constexpr (!std::is_void_v<R>) return R{};
         else return;
     }
+    if (nativeCallCounter) ++*nativeCallCounter;
     a.nativeInit(id);
     (push(args), ...);
     uint64_t* ret = a.nativeCall();

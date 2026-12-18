@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <atomic>
 #include <thread>
+#include "../src/background_writer.h"
+#include "../src/event_work.h"
 #include "../src/game_sync.h"
 #include "../src/game_pin_icons.h"
 #include "../src/game_pin_look.h"
@@ -2114,54 +2116,123 @@ int main(int argc, char** argv) {
     }
 
     {
-        // A still map is drawn once; whatever changes the picture has it drawn again at once
         const lmap::Config oldCfg = st.cfg;
         const auto oldMap = st.nativeMap;
+        const auto oldTarget = st.targetMarkerScreen;
         const auto oldTel = tel;
         st.menuOpen = false;
         st.hoveredMarker = {};
+        st.targetMarkerScreen = {};
         st.nativeMap.active = true;
+        st.cfg.overlayEnabled = true;
+        st.cfg.pinInfo = lmap::PinInfo::Full;
+        tel.screenFadedOut = false;
         lmap::RedrawGate gate;
-        double now = 100.0;
-        auto ask = [&] { now += 0.001; return gate.needed(now, st, tel, 1920, 1080); };
-        CHECK(ask() && !ask() && !ask());
-        const std::pair<const char*, std::function<void()>> changes[] = {
-            {"camera", [&] { st.nativeMap.fullComposite.c[3][0] += 0.01f; }},
-            {"hover", [&] { st.hoveredMarker = {3}; }},
-            {"popup mode", [&] { st.cfg.pinInfo = lmap::PinInfo::Full; }},
-            {"popup position", [&] { st.cfg.popup.x = 0.5f; }},
-            {"markers hidden", [&] { st.cfg.overlayEnabled = !st.cfg.overlayEnabled; }},
-            {"language", [&] { st.cfg.uiLanguage = "xx"; }},
-            {"player", [&] { tel.wx += 1.0; }},
-            {"fade", [&] { tel.screenFadedOut = !tel.screenFadedOut; }},
-        };
-        for (const auto& [what, change] : changes) {
-            change();
-            const bool first = ask(), second = ask();
-            if (!first || second) std::fprintf(stderr, "redraw: %s\n", what);
-            CHECK(first && !second);
-        }
-        now += 0.9 * lmap::RedrawGate::kSafetySec;  // still the same picture: nothing drawn
-        CHECK(!ask() && !ask());
-        now += 0.2 * lmap::RedrawGate::kSafetySec;  // the safety net
+        const auto ask = [&] { return gate.needed(st, tel, 1920, 1080); };
+        CHECK(!lmap::overlayHasPicture(st));
         CHECK(ask() && !ask());
-        CHECK(gate.needed(now, st, tel, 1280, 720));
-        ask();
+        st.nativeMap.fullComposite.c[3][0] += 0.01f;
+        CHECK(!ask());  // projection can move without changing a visible overlay widget
+        st.hoveredMarker = {3};
+        CHECK(lmap::overlayHasPicture(st) && ask() && !ask());
+        st.cfg.popup.x += 0.05f;
+        CHECK(ask() && !ask());
+        CHECK(gate.needed(st, tel, 1280, 720));
+        st.menuOpen = true;
+        CHECK(ask() && !ask());
+        st.mouseX += 1.0f;
+        CHECK(ask() && !ask());
+        ++st.configRevision;
+        CHECK(ask() && !ask());
         gate.reset();
         CHECK(ask() && !ask());
-
-        // Interactive menu: every frame, then once more after it closes.
-        st.menuOpen = true;
-        CHECK(ask() && ask());
         st.menuOpen = false;
-        CHECK(ask() && !ask());
         st.nativeMap.active = false;
-        CHECK(ask() && ask());
-
+        CHECK(!lmap::overlayHasPicture(st));
+        st.targetMarkerScreen = {1, 0.5f, 0.5f, 31.1f, true};
+        CHECK(lmap::overlayHasPicture(st) && ask() && !ask());
+        st.targetMarkerScreen.distance = 31.4f;
+        CHECK(!ask());
+        st.targetMarkerScreen.distance = 31.6f;
+        CHECK(ask() && !ask());
+        st.targetMarkerScreen.x = 0.6f;
+        CHECK(ask() && !ask());
         st.cfg = oldCfg;
         st.nativeMap = oldMap;
+        st.targetMarkerScreen = oldTarget;
         tel = oldTel;
-        std::printf("[PASS] Still map: drawn once, and again at any change\n");
+        std::printf("[PASS] Overlay pictures redraw on visual changes\\n");
+    }
+
+    {
+        using namespace lmap;
+        constexpr auto load = workFor(GameEvent::Load);
+        CHECK(load.pins && load.validate && load.sync && load.waypoint && !load.duplicates);
+        constexpr auto close = workFor(GameEvent::MapClose, true);
+        CHECK(close.pins && !close.validate && close.sync && close.waypoint && close.duplicates);
+        CHECK(!workFor(GameEvent::MapClose).duplicates);
+        constexpr auto key = workFor(GameEvent::PauseKey);
+        CHECK(!key.pins && !key.validate && key.sync && !key.waypoint && !key.duplicates);
+        CHECK(workFor(GameEvent::Settings).pins && !workFor(GameEvent::Settings, true, true).pins);
+        CHECK(workFor(GameEvent::Collected).pins && !workFor(GameEvent::Collected).sync);
+        CHECK(workFor(GameEvent::Duplicates).pins && !workFor(GameEvent::Duplicates).sync);
+
+        SharedBridge::GamePinTarget current, desired;
+        CHECK(pinDelta(current, &desired) == PinDelta::Keep);
+        CHECK(pinDelta(current, static_cast<const SharedBridge::GamePinTarget*>(nullptr)) == PinDelta::Remove);
+        desired.dimmed = true;
+        CHECK(pinDelta(current, &desired) == PinDelta::Restyle);
+        desired.wx = 12.0;
+        CHECK(pinDelta(current, &desired) == PinDelta::Replace);
+        desired.wx = current.wx;
+        desired.sprite = 1;
+        CHECK(pinDelta(current, &desired) == PinDelta::Replace);
+
+        struct TestBudget {
+            int remaining;
+            bool available() const { return remaining > 0; }
+        } budget{2};
+        LatestWork<int> work;
+        std::vector<int> finished;
+        const auto apply = [&](int pin) {
+            --budget.remaining;
+            finished.push_back(pin);
+            return true;
+        };
+        work.replace({1, 2, 3, 4});
+        work.run(budget, apply);
+        CHECK(work.pending() && finished == std::vector<int>({1, 2}));
+        work.replace({5, 6});
+        work.run(budget, apply);
+        CHECK(work.pending() && finished.size() == 2);
+        budget.remaining = 5;
+        work.run(budget, apply);
+        CHECK(!work.pending() && finished == std::vector<int>({1, 2, 5, 6}));
+    }
+
+    {
+        namespace fs = std::filesystem;
+        const auto dir = fs::temp_directory_path() / "leonida_writer_test";
+        const auto file = dir / "progress.json";
+        const auto backup = dir / "progress.json.bak";
+        CHECK(lmap::writeWholeFile(file, "original"));
+        {
+            lmap::BackgroundWriter writer(std::chrono::hours(1));
+            CHECK(writer.submit(file, "intermediate", true));
+            CHECK(writer.submit(file, "latest", true));
+            writer.flush();
+        }
+        std::string bytes;
+        CHECK(lmap::readWholeFile(file, bytes) == lmap::FileRead::Read && bytes == "latest");
+        CHECK(lmap::readWholeFile(backup, bytes) == lmap::FileRead::Read && bytes == "original");
+        {
+            lmap::BackgroundWriter writer;
+            CHECK(writer.submit(file, "latest", true));
+        }
+        CHECK(lmap::readWholeFile(backup, bytes) == lmap::FileRead::Read && bytes == "original");
+        fs::remove(file);
+        fs::remove(backup);
+        fs::remove(dir);
     }
 
     {

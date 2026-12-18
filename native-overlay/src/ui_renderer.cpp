@@ -134,7 +134,6 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     st.viewW = viewW;
     st.viewH = viewH;
     st.buttons.clear();
-    st.visiblePins.clear();
     st.popupPreviewRect = {};
 
     dc->BeginDraw();
@@ -143,7 +142,6 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
 
     if (!tel.screenFadedOut) {
         if (st.nativeMap.active) {
-            if (st.cfg.overlayEnabled) projectGamePins(st);
             if (st.cfg.cursorProbe > 0) {
                 // Research: cyan = map centre, magenta = map manager +0x430 (pan target)
                 auto mark = [&](double wx, double wy, uint32_t rgb, float r) {
@@ -175,6 +173,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
 }
 
 void UiRenderer::projectGamePins(OverlayAppState& st) {
+    st.visiblePins.clear();
     constexpr float hitRadius = 20.0f;
     // Safe margin so icons don't overlap the game's very top/bottom edge HUD bars unnecessarily
     const float margin = 24.0f;

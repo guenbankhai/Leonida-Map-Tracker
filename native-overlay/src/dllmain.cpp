@@ -20,6 +20,7 @@
 #include <vector>
 #include "blip_pool_win.h"
 #include "game_build.h"
+#include "event_work.h"
 #include "game_sync.h"
 #include "overlay_window.h"
 #include "shared_state.h"
@@ -44,6 +45,8 @@ std::filesystem::path resolvePluginDataDir(HMODULE mod) {
 void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                    BOOL /*isWithAlt*/, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || wasDownBefore || g_bridge.shutdownRequested.load(std::memory_order_relaxed)) return;
+    if ((key == 'M' || key == VK_ESCAPE) && !g_bridge.nativeMapOpen.load(std::memory_order_relaxed))
+        g_bridge.pauseKeyPressed.store(true, std::memory_order_release);
     if (g_bridge.bindingKey.load(std::memory_order_acquire)) return;
     const auto matches = [key](lmap::KeyAction action) { return key != 0 && key == g_bridge.hotkey(action); };
     if (matches(lmap::KeyAction::Menu)) {
@@ -251,8 +254,9 @@ void watchLanding(ActiveTeleport& tp) {
 // gives it a new version under the same hash; the same picture again takes its old version back.
 class PinIconMaker {
 public:
-    void tick(uint64_t ticks) {
-        if (g_bridge.takePinIconsAsked(m_asked, m_icons)) {
+    void tick(uint64_t ticks, const lmap::TickBudget& budget) {
+        if (m_asked != g_bridge.publishedIconRequest.load(std::memory_order_acquire) &&
+            g_bridge.takePinIconsAsked(m_asked, m_icons)) {
             m_next = 0;
             m_sprites.clear();
             m_askedTick = ticks;
@@ -265,7 +269,7 @@ public:
             m_gaveUp = true;  // no VISE here: the pins keep the game's icon
             m_next = m_icons.size();
         }
-        for (int made = 0; made < 8 && m_next < m_icons.size(); ++made) {
+        while (m_next < m_icons.size() && budget.available()) {
             const auto& icon = m_icons[m_next++];
             if (m_full) continue;
             const std::string name = "lmt_pin_" + std::to_string(icon.slot);
@@ -286,6 +290,11 @@ public:
             for (int id : icon.catIds) m_sprites[id] = hash;
         }
         if (m_next == m_icons.size()) finish();
+    }
+
+    bool pending() const {
+        return m_asked != g_bridge.publishedIconRequest.load(std::memory_order_acquire) ||
+               (m_asked != 0 && m_next <= m_icons.size());
     }
 
     bool hasStyleApi() {
@@ -339,7 +348,8 @@ private:
         vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_next, m_icons.size(), m_sprites.size());
         g_bridge.setPinIconsMade(m_asked, std::move(m_sprites));
         m_sprites.clear();
-        m_next = m_icons.size() + 1;
+        m_icons.clear();
+        m_next = 1;
     }
 
     vise_gameui_api_v1 m_ui{};
@@ -371,9 +381,8 @@ uint32_t joaat(const std::string& text) {
 // Game pins: a game blip follows each wanted marker, with its current collected look.
 struct LiveBlip {
     int handle = 0;
-    uint64_t targetId = 0;
-    bool dimmed = false;
-    int64_t mapGenieId = 0;
+    lmap::SharedBridge::GamePinTarget target;
+    uint64_t validatedLoad = 0;
 };
 
 void removeBlip(int handle) {
@@ -393,20 +402,14 @@ constexpr uint32_t kFowArea = 0x36548962u;
 
 class TargetMarkerTracker {
 public:
-    void update(lmap::SharedBridge& bridge, lmap::PlayerTelemetry& tel, uint64_t mapCloses) {
+    bool update(lmap::SharedBridge& bridge, lmap::PlayerTelemetry& tel, bool waypointEvent) {
         using namespace vh::natives;
-        if (!m_available || !bridge.targetMarkerEnabled.load(std::memory_order_relaxed) ||
-            bridge.nativeMapOpen.load(std::memory_order_relaxed) || !tel.valid || tel.screenFadedOut) {
-            m_waypoint = {};
-            m_waypointDue = m_groundDue = 0;
-            m_ground.reset();
-            return;
-        }
-
+        tel.targetMarker = {};
+        if (!m_available || !tel.valid || tel.screenFadedOut) return false;
         const auto now = GetTickCount64();
-        if (now >= m_waypointDue || m_mapCloses != mapCloses) {
-            m_mapCloses = mapCloses;
-            m_waypointDue = now + 1000;
+        if (waypointEvent) {
+            m_groundDue = 0;
+            m_ground.reset();
             m_waypoint = {};
             if (isWaypointActive()) {
                 const auto pos = getWaypointCoords();
@@ -414,11 +417,11 @@ public:
             }
         }
         tel.waypoint = m_waypoint;
-        if (!m_waypoint.active) return;
+        if (!bridge.targetMarkerEnabled.load(std::memory_order_relaxed) || !m_waypoint.active) return false;
 
         uint64_t revision = 0;
         const auto target = bridge.readTargetMarker(revision);
-        if (!target || target->waypoint != m_waypoint) return;
+        if (!target || target->waypoint != m_waypoint) return false;
         if (m_revision != revision) {
             m_revision = revision;
             m_groundDue = 0;
@@ -427,7 +430,7 @@ public:
 
         constexpr double range = 150.0;
         const double horizontal = std::hypot(target->x - tel.wx, target->y - tel.wy);
-        if (horizontal > range) return;
+        if (horizontal > range) return false;
 
         vh::Vector3 world{static_cast<float>(target->x), static_cast<float>(target->y), 0.0f};
         if (target->z) {
@@ -447,16 +450,18 @@ public:
                     }
                 }
             }
-            if (!m_ground) return;
+            if (!m_ground) return true;
             world.z = *m_ground;
-        }
+            return true;
+    }
 
         const double distance = std::hypot(horizontal, world.z - tel.wz);
-        if (!std::isfinite(distance) || distance > range) return;
+        if (!std::isfinite(distance) || distance > range) return false;
         float x = -1.0f, y = -1.0f;
         if (getScreenCoordFromWorldCoord(world, &x, &y) && x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f) {
             tel.targetMarker = {revision, x, y, static_cast<float>(distance), true};
         }
+        return true;
     }
 
 private:
@@ -464,8 +469,8 @@ private:
                              vh::nativeAvailable(vh::natives::ID_GET_WAYPOINT_COORDS) &&
                              vh::nativeAvailable(vh::natives::ID_GET_SCREEN_COORD_FROM_WORLD_COORD);
     const bool m_hasGround = vh::nativeAvailable(vh::natives::ID_GET_GROUND_Z_AND_NORMAL);
-    ULONGLONG m_waypointDue = 0, m_groundDue = 0;
-    uint64_t m_mapCloses = 0, m_revision = 0;
+    ULONGLONG m_groundDue = 0;
+    uint64_t m_revision = 0;
     lmap::TargetWaypoint m_waypoint;
     std::optional<float> m_ground;
 };
@@ -488,7 +493,7 @@ void logFowProbe(std::ostream& out, const lmap::PlayerTelemetry& tel) {
 
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
 ActiveTeleport g_teleport;
-std::vector<LiveBlip> g_blips;
+std::unordered_map<uint64_t, LiveBlip> g_blips;
 
 // On the script thread, waits for nothing: before ViceHook unloads the plugin, or when another copy takes over.
 void leaveGame() {
@@ -497,7 +502,7 @@ void leaveGame() {
         moveTeleportTarget(g_teleport, g_teleport.origin);
         releaseTeleport(g_teleport);
     }
-    for (const auto& b : g_blips) if (blipExists(b.handle)) removeBlip(b.handle);
+    for (const auto& entry : g_blips) if (blipExists(entry.second.handle)) removeBlip(entry.second.handle);
     g_blips.clear();
     g_pinIcons.releaseDimStyles();
 }
@@ -529,6 +534,15 @@ void scriptMain() {
             lmap::MapDataStore::wideToUtf8(dataDir.wstring()).c_str());
     g_overlay.start(g_module, dataDir, &g_bridge);
 
+    while (!g_bridge.startupReady.load(std::memory_order_acquire)) {
+        if (g_bridge.shutdownRequested.load(std::memory_order_relaxed)) return;
+        vh::wait(0);
+    }
+    const auto& gameItems = *g_bridge.gameItems;
+    const bool measure = g_bridge.perf.enabled;
+    const auto& startupConfig = g_overlay.config();
+    const uint32_t defaultStyle = joaat(startupConfig.pinFallbackStyle);
+
     bool hasFade   = vh::nativeAvailable(ID_IS_SCREEN_FADED_OUT);
 
     // Collectibles the game can be asked about directly (cards, flamingos, book swaps).
@@ -555,9 +569,8 @@ void scriptMain() {
     std::vector<CategoryCounter> counters;
     std::vector<uint32_t> scanCategory;
     {
-        lmap::GameItemMap gameItems;
         if (g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_COLLECTABLE_GET_NUM_FOUND) &&
-            gameItems.load(dataDir / "data" / "game_items.txt")) {
+            !gameItems.items().empty()) {
             for (const auto& item : gameItems.items()) {
                 if (item.kind == 'c' || item.kind == 's' || item.kind == 'p') {
                     scanHashes.push_back(item.hash);
@@ -589,8 +602,7 @@ void scriptMain() {
     std::vector<uint32_t> opHashes, kitHashes;
     std::vector<bool> opReported, kitReported;
     {
-        lmap::GameItemMap gameItems;
-        if (g_bridge.gameVersion == kSyncBuild && gameItems.load(dataDir / "data" / "game_items.txt")) {
+        if (g_bridge.gameVersion == kSyncBuild && !gameItems.items().empty()) {
             const bool statsOk = vh::nativeAvailable(ID_STAT_ID_GET_BOOL) && vh::nativeAvailable(ID_STAT_ID_IS_VALID);
             const bool inventoryOk = vh::nativeAvailable(ID_INVENTORY_GET_ITEM_COUNT) &&
                                      vh::nativeAvailable(ID_INVENTORY_GET_ID_FROM_PED);
@@ -618,9 +630,8 @@ void scriptMain() {
     };
     std::vector<StatItem> statItems;
     {
-        lmap::GameItemMap gameItems;
         const bool statsOk = vh::nativeAvailable(ID_STAT_ID_GET_BOOL) && vh::nativeAvailable(ID_STAT_ID_GET_INT);
-        if (g_bridge.gameVersion == kSyncBuild && statsOk && gameItems.load(dataDir / "data" / "game_items.txt")) {
+        if (g_bridge.gameVersion == kSyncBuild && statsOk && !gameItems.items().empty()) {
             for (const auto& item : gameItems.items()) {
                 lmap::GameStat stat;
                 if (lmap::gameStatOf(item, stat)) statItems.push_back({item.hash, item.kind, stat});
@@ -634,13 +645,12 @@ void scriptMain() {
     uint64_t progressResumeTick = 0;
     size_t statCursor = 0;
     bool statBaselineDone = false;
-    uint64_t statResumeTick = 0;
+
     size_t statLastLogged = static_cast<size_t>(-1);
-    std::vector<std::pair<double, double>> recentPath;  // one point a second, about two minutes
-    uint64_t pathNextTick = 0;
+    std::vector<std::pair<double, double>> recentPath;
     const bool hasCharacterInventory = vh::nativeAvailable(ID_INVENTORY_GET_CHARACTER_ID);
     size_t opCursor = 0, kitCursor = 0;
-    uint64_t extraResumeTick = 0;
+
     bool extraSummaryLogged = false;
     size_t extraLastTotal = 0;
     uint32_t inventoryIds[4] = {0, 0, 0, 0};
@@ -664,7 +674,7 @@ void scriptMain() {
     // Research (stat_probe=1): read once the statistics of data/stat_probe.txt, with the owners 0 and
     // story000, and write what the game answers to stat_probe_results.txt. Nothing is ticked.
     std::vector<lmap::StatProbeEntry> statProbes;
-    if (g_overlay.config().statProbe && g_bridge.gameVersion == kSyncBuild) {
+    if (startupConfig.statProbe && g_bridge.gameVersion == kSyncBuild) {
         std::ifstream statFile(dataDir / "data" / "stat_probe.txt");
         std::string line;
         lmap::StatProbeEntry entry;
@@ -697,11 +707,19 @@ void scriptMain() {
     const bool probeExtra = vh::nativeAvailable(ID_COLLECTABLE_GET_NUM_TURNED_IN) && vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) &&
                             vh::nativeAvailable(ID_COLLECTABLE_GET_SUBCATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND) &&
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
-    std::vector<LiveBlip>& blips = g_blips;
+    auto& blips = g_blips;
     std::vector<lmap::SharedBridge::GamePinTarget> blipTargets;
-    std::vector<size_t> blipPending;  // indexes into blipTargets still to be made, a batch per tick
-    size_t blipNext = 0;
-    int blipDoneLogs = 0;
+    struct PinStep {
+        uint64_t id;
+        const lmap::SharedBridge::GamePinTarget* target;
+    };
+    lmap::LatestWork<PinStep> pinQueue;
+    uint64_t plannedLoad = 0;
+    size_t selectionCursor = 0, selectedCount = 0;
+    bool selectPins = false;
+    std::unordered_set<uint32_t> ownedHandles;
+    std::vector<int64_t> liveAdded, liveRemoved;
+    uint64_t gameLoad = 0;
     int modifierLogs = 0;
     constexpr uint64_t kBlipAddModifier = 0x40E921D099D2C9B5ull;  // MAP::BLIP_ADD_MODIFIER
     const bool hasModifier = vh::nativeAvailable(kBlipAddModifier);
@@ -711,11 +729,9 @@ void scriptMain() {
     bool dimCollected = false;
     bool loggedMissingDim = false;
     bool loggedRestoreFailure = false;
-    size_t lastDimCount = static_cast<size_t>(-1);
     std::unordered_set<uint32_t> refusedDimStyles;
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
-    std::unordered_map<int, int> blipLogged;  // icon rule -> blips written to the log
     const bool hasBlipSprite = vh::nativeAvailable(ID_SET_BLIP_SPRITE);
     const bool hasBlipLabel = vh::nativeAvailable(ID_SET_BLIP_LABEL_KEY);
     const auto setBlipDetails = [&](int handle, const lmap::SharedBridge::GamePinTarget& target) {
@@ -753,7 +769,18 @@ void scriptMain() {
     vh::log("Game pins: game natives %s", hasBlips ? "available" : "not available on this build");
     size_t scanCursor = 0;
     bool scanBaselineDone = false;  // first full pass: what was already found before this session
-    uint64_t scanResumeTick = 0;
+    bool scanPending = true, extraPending = true, statPending = true;
+    bool syncAgain = false;
+    bool confirmCategory = false;
+    lmap::PerfLog::Phase syncPhase = lmap::PerfLog::LoadSync;
+    lmap::PlayerTelemetry syncPosition;
+    lmap::PlayerTelemetry tel;
+    vh::Ped ped{};
+    bool playerReady = false;
+    bool loadPending = true;
+    bool targetNearby = false;
+    uint64_t nextTargetSample = 0;
+    uint64_t nextPlayerCheck = 0;
     uint64_t pedValidTicks = 0;
     ActiveTeleport& teleport = g_teleport;
     lmap::SaveWatch saveWatch;
@@ -776,20 +803,23 @@ void scriptMain() {
     // Game blips: one scan after load, then after each pause-map close.
     const bool canReadBlips = g_bridge.gameVersion == kSyncBuild && g_bridge.gameBase &&
                               vh::nativeAvailable(ID_GET_BLIP_COORDS);
-    const bool blipProbeOn = g_overlay.config().blipProbe && canReadBlips;
+    const bool blipProbeOn = startupConfig.blipProbe && canReadBlips;
     const bool canQueryFow = blipProbeOn && vh::nativeAvailable(kIsLocationRevealedInFowArea);
-    if (g_overlay.config().blipProbe) vh::log("Blip probe: %s", blipProbeOn ? "on" : "not on this build");
+    if (startupConfig.blipProbe) vh::log("Blip probe: %s", blipProbeOn ? "on" : "not on this build");
     std::unique_ptr<lmap::Dataset> probeData;  // its grids are too big for the script stack
     std::unordered_set<uint32_t> probeKnownSprites;
     std::vector<lmap::ProbeBlip> probeBlips;
     lmap::BlipPoolHeader probeHeader;
     size_t blipProbeCursor = 0;
+    uint32_t poolCursor = 0;
+    bool walkingPool = false;
+    std::array<lmap::ProbeBlip, 32> poolScratch;
     size_t probeOwn = 0;
     uint32_t probeUnreadable = 0;
     int probeRuns = 0;
     bool probeReading = false;
     bool scanForServices = false;
-    ULONGLONG initialScanMs = 0;
+    ULONGLONG initialScanMs = 0;  // research only
     bool initialScanDone = false;
     ULONGLONG mapCloseScanMs = 0;
     uint64_t seenMapCloses = 0;
@@ -799,12 +829,23 @@ void scriptMain() {
 
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks;
+        uint32_t nativeCount = 0;
+        vh::nativeCallCounter = measure ? &nativeCount : nullptr;
+        const auto waitForTick = [&] {
+            vh::nativeCallCounter = nullptr;
+            if (measure) g_bridge.perf.record(lmap::PerfLog::Natives, nativeCount);
+            vh::wait(0);
+        };
         const bool services = g_bridge.scanServiceBlips.load(std::memory_order_relaxed);
+        const bool mapOpen = g_bridge.nativeMapOpen.load(std::memory_order_relaxed);
         const uint64_t mapCloses = g_bridge.nativeMapCloses.load(std::memory_order_relaxed);
-        if (mapCloses != seenMapCloses) {
+        const bool mapClosed = mapCloses != seenMapCloses;
+        const auto closeWork = lmap::workFor(lmap::GameEvent::MapClose, services);
+        if (mapClosed) {
             seenMapCloses = mapCloses;
-            if (canReadBlips && (services || blipProbeOn)) mapCloseScanMs = GetTickCount64() + 2000;
+            if (canReadBlips && (closeWork.duplicates || blipProbeOn)) mapCloseScanMs = GetTickCount64() + 2000;
         }
+        const bool pauseKey = g_bridge.pauseKeyPressed.exchange(false, std::memory_order_acq_rel) && !mapOpen;
 
         // The focused overlay takes mouse messages. Keep polled keys and mouse buttons from the game too.
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
@@ -829,51 +870,121 @@ void scriptMain() {
         }
         if (teleport.active()) {
             if (g_bridge.targetMarkerEnabled.load(std::memory_order_relaxed)) g_bridge.clearTargetTelemetry();
-            vh::wait(0);
+            waitForTick();
             continue;
         }
         if (teleport.watchUntilMs != 0) watchLanding(teleport);
 
-        // 3. Read player telemetry
-        lmap::PlayerTelemetry tel{};
-        tel.screenFadedOut = hasFade ? (isScreenFadedOut() != FALSE) : false;
-
-        vh::Ped ped = playerPedId();
-        if (ped.valid() && doesEntityExist(ped)) {
-            vh::Vector3 pos = getEntityCoords(ped, FALSE);
-            if (std::isfinite(pos.x) && std::isfinite(pos.y)) {
-                tel.valid = true;
-                tel.wx = pos.x;
-                tel.wy = pos.y;
-                tel.wz = pos.z;
-            }
-        }
-
-        targetMarker.update(g_bridge, tel, mapCloses);
-        g_bridge.updateTelemetry(tel);
-
-        // Another save may have been loaded: what it holds is asked again from the start, as at the first load
+        lmap::TickBudget budget;
         auto restartSync = [&](bool whereKnown) {
             settleFinds(scanFinds, whereKnown);
             settleFinds(statFinds, whereKnown);
-            if (scanBaselineDone) vh::log("Game sync: a save is loading, the finds are read again");
             scanBaselineDone = statBaselineDone = false;
-            scanCursor = statCursor = 0;
-            scanReported.assign(scanReported.size(), false);
+            scanCursor = statCursor = opCursor = kitCursor = 0;
+            std::fill(scanReported.begin(), scanReported.end(), false);
+            std::fill(opReported.begin(), opReported.end(), false);
+            std::fill(kitReported.begin(), kitReported.end(), false);
             for (auto& counter : counters) counter.pending = counter.completeSent = false;
             for (auto& item : statItems) {
                 item.reported = false;
                 item.counter = lmap::CounterRise{};
             }
             recentPath.clear();
+            syncAgain = confirmCategory = false;
+            scanPending = extraPending = statPending = true;
+            syncPhase = lmap::PerfLog::LoadSync;
         };
-        if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) restartSync(true);
 
-        // 4. Ask the game which collectibles are found (once a save is running)
-        pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
-        if (!scanHashes.empty() && pedValidTicks > 120 && ticks >= scanResumeTick &&
-            g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
-            for (int n = 0; n < 12 && scanCursor < scanHashes.size(); ++n, ++scanCursor) {
+        // Only the save watcher needs the player handle when no feature needs coordinates.
+        const bool checkPlayer = ticks >= nextPlayerCheck || mapClosed || pauseKey;
+        if (checkPlayer) {
+            nextPlayerCheck = ticks + 15;
+            ped = playerPedId();
+            playerReady = ped.valid() && doesEntityExist(ped);
+            tel.screenFadedOut = hasFade && isScreenFadedOut();
+            if (saveWatch.player(playerReady) == lmap::SaveWatch::Sign::Gap) {
+                restartSync(false);
+                loadPending = true;
+                g_bridge.blipCap.store(2500);
+                blipFailed = false;
+            }
+            if (!playerReady || tel.screenFadedOut) {
+                pedValidTicks = 0;
+                tel.valid = false;
+                tel.targetMarker = {};
+                g_bridge.updateTelemetry(tel);
+            }
+        }
+        if (playerReady && !tel.screenFadedOut) ++pedValidTicks;
+        if (progressOk && pedValidTicks > 120 && ticks >= progressResumeTick) {
+            progressResumeTick = ticks + 300;
+            constexpr uint32_t totalProgressStat = 0xD3526971u;
+            static const uint32_t owner = joaat("story000");
+            alignas(16) uint64_t statId[4];
+            alignas(16) uint64_t value[2] = {0, 0};
+            lmap::makeStatId(totalProgressStat, 0, owner, statId);
+            const bool answered = vh::invoke<int>(ID_STAT_ID_GET_FLOAT, reinterpret_cast<uint64_t>(statId),
+                                                  reinterpret_cast<uint64_t>(value)) != 0;
+            const float completion = std::bit_cast<float>(static_cast<uint32_t>(value[0]));
+            if (answered && std::isfinite(completion) && completion >= 0.0f && completion <= 100.5f &&
+                saveWatch.completion(std::min(completion, 100.0f)) == lmap::SaveWatch::Sign::Progress) {
+                restartSync(false);
+                loadPending = true;
+                g_bridge.blipCap.store(2500);
+                blipFailed = false;
+            }
+        }
+
+        const bool loaded = loadPending && pedValidTicks > 120;
+        const bool keySync = pauseKey && lmap::workFor(lmap::GameEvent::PauseKey).sync;
+        const bool positionEvent = loaded || mapClosed || keySync;
+        const bool waypointEvent = (loaded && lmap::workFor(lmap::GameEvent::Load).waypoint) ||
+                                   (mapClosed && closeWork.waypoint);
+        const auto nowMs = GetTickCount64();
+        const bool targetSample = !mapOpen && g_bridge.targetWorldAvailable.load(std::memory_order_relaxed) &&
+                                  (targetNearby || nowMs >= nextTargetSample);
+        const bool researchPosition = (blipProbeOn || !statProbes.empty()) && checkPlayer;
+        const bool needPosition = positionEvent || targetSample || researchPosition ||
+                                  (g_bridge.popupDistanceNeeded.load(std::memory_order_relaxed) && checkPlayer) ||
+                                  (mapCloseScanMs && mapCloseScanMs <= nowMs && !probeReading);
+        if (needPosition && playerReady && !tel.screenFadedOut) {
+            const auto pos = getEntityCoords(ped, FALSE);
+            tel.valid = std::isfinite(pos.x) && std::isfinite(pos.y);
+            if (tel.valid) {
+                tel.wx = pos.x;
+                tel.wy = pos.y;
+                tel.wz = pos.z;
+            }
+        }
+        if (loaded && tel.valid) {
+            loadPending = false;
+            g_bridge.gameLoads.store(++gameLoad, std::memory_order_release);
+            g_bridge.overlayWake.signal();
+        }
+        if (waypointEvent || targetSample) {
+            targetNearby = targetMarker.update(g_bridge, tel, waypointEvent);
+            nextTargetSample = nowMs + 100;
+        }
+        if (needPosition || waypointEvent) g_bridge.updateTelemetry(tel);
+
+        const bool syncEnabled = g_bridge.gameSyncEnabled.load(std::memory_order_relaxed);
+        if ((mapClosed && closeWork.sync) || keySync || loaded) {
+            syncPosition = tel;
+            if (tel.valid) {
+                recentPath.emplace_back(tel.wx, tel.wy);
+                if (recentPath.size() > 120) recentPath.erase(recentPath.begin());
+            }
+            if (!loaded) {
+                if (scanPending || extraPending || statPending) syncAgain = true;
+                else scanPending = extraPending = statPending = true;
+                syncPhase = keySync ? lmap::PerfLog::KeySync : lmap::PerfLog::CloseSync;
+            }
+        }
+        const bool runSync = syncEnabled && !loadPending && !mapOpen && playerReady &&
+                             (scanPending || extraPending || statPending);
+        const auto syncStart = measure && runSync ? lmap::qpcNow() : 0;
+        if (runSync && scanPending && budget.available()) {
+            for (; scanCursor < scanHashes.size() && budget.available(); ++scanCursor) {
                 if (!counters.empty() && !scanBaselineDone) {
                     scanCategory[scanCursor] = vh::invoke<uint32_t>(ID_COLLECTABLE_GET_CATEGORY, scanHashes[scanCursor]);
                 }
@@ -884,8 +995,8 @@ void scriptMain() {
                         // 'p' items found before this session: no position, only a learnt marker
                         // or a complete pool can tick them (overlay thread)
                         pushFoundOnce(scanHashes[scanCursor]);
-                    } else if (tel.valid) {
-                        scanFinds.add({scanHashes[scanCursor], tel.wx, tel.wy, {}});
+                    } else if (syncPosition.valid) {
+                        scanFinds.add({scanHashes[scanCursor], syncPosition.wx, syncPosition.wy, {}});
                     }
                 }
             }
@@ -917,13 +1028,14 @@ void scriptMain() {
                                 counter.category, counter.pool.c_str(), unexplained - counter.unexplained);
                         counter.unexplained = unexplained;
                         counter.pending = false;
-                    } else if (unexplained > counter.unexplained && tel.valid) {
+                    } else if (unexplained > counter.unexplained && syncPosition.valid) {
                         // Confirmed over two passes: a known id that flips a little after the
                         // counter must not be taken for an unknown find
                         if (!counter.pending) {
                             counter.pending = true;
-                            counter.pendingWx = tel.wx;
-                            counter.pendingWy = tel.wy;
+                            confirmCategory = true;
+                            counter.pendingWx = syncPosition.wx;
+                            counter.pendingWy = syncPosition.wy;
                         } else {
                             for (int n = counter.unexplained; n < unexplained; ++n) {
                                 g_bridge.pushFoundAt(counter.category, counter.pendingWx, counter.pendingWy);
@@ -940,13 +1052,12 @@ void scriptMain() {
                 }
                 scanCursor = 0;
                 scanBaselineDone = true;
-                scanResumeTick = ticks + 90;  // short pause: a pickup must be seen while the player is still there
+                scanPending = false;
             }
         }
 
         // 4b. Gang locations cleared and weapon kits owned
-        if ((!opHashes.empty() || !kitHashes.empty()) && scanBaselineDone && pedValidTicks > 120 &&
-            ticks >= extraResumeTick && g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
+        if (runSync && extraPending && budget.available()) {
             if (opCursor == 0 && kitCursor == 0) {
                 // Inventories to look into, refreshed at the start of every pass
                 inventoryCount = 0;
@@ -974,8 +1085,7 @@ void scriptMain() {
                     }
                 }
             }
-            int budget = 8;
-            for (; budget > 0 && opCursor < opHashes.size(); --budget, ++opCursor) {
+            for (; opCursor < opHashes.size() && budget.available(); ++opCursor) {
                 if (opReported[opCursor]) continue;
                 alignas(16) uint64_t statId[4] = {kStatGangLocationCleared, opHashes[opCursor], 0, 0};
                 alignas(16) uint64_t value = 0;
@@ -987,7 +1097,7 @@ void scriptMain() {
                     g_bridge.pushFound(opHashes[opCursor]);
                 }
             }
-            for (; budget > 0 && opCursor >= opHashes.size() && kitCursor < kitHashes.size(); --budget, ++kitCursor) {
+            for (; opCursor >= opHashes.size() && kitCursor < kitHashes.size() && budget.available(); ++kitCursor) {
                 if (kitReported[kitCursor]) continue;
                 for (int i = 0; i < inventoryCount; ++i) {
                     if (vh::invoke<int>(ID_INVENTORY_GET_ITEM_COUNT, static_cast<uint64_t>(inventoryIds[i]),
@@ -1019,19 +1129,13 @@ void scriptMain() {
                     }
                 }
                 opCursor = kitCursor = 0;
-                extraResumeTick = ticks + 300;
+                extraPending = false;
             }
         }
 
         // 4c. Stunts and meditation spots (game stats)
-        if (tel.valid && ticks >= pathNextTick) {
-            pathNextTick = ticks + 30;
-            recentPath.emplace_back(tel.wx, tel.wy);
-            if (recentPath.size() > 120) recentPath.erase(recentPath.begin());
-        }
-        if (!statItems.empty() && scanBaselineDone && pedValidTicks > 120 && ticks >= statResumeTick &&
-            g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
-            for (int n = 0; n < 24 && statCursor < statItems.size(); ++n, ++statCursor) {
+        if (runSync && statPending && budget.available()) {
+            for (; statCursor < statItems.size() && budget.available(); ++statCursor) {
                 StatItem& item = statItems[statCursor];
                 if (item.reported) continue;
                 alignas(16) uint64_t statId[4];
@@ -1041,20 +1145,20 @@ void scriptMain() {
                                                       reinterpret_cast<uint64_t>(statId),
                                                       reinterpret_cast<uint64_t>(&value)) != 0;
                 if (lmap::isCounterKind(item.kind)) {  // never settled: every rise is a find, where the player was just before
-                    if (answered && item.counter.next(static_cast<uint32_t>(value & 0xFFFFFFFFull)) && tel.valid) {
+                    if (answered && item.counter.next(static_cast<uint32_t>(value & 0xFFFFFFFFull)) && syncPosition.valid) {
                         const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterReach(item.kind).seconds);
                         std::vector<std::pair<double, double>> lastPoints(recentPath.end() - keep, recentPath.end());
-                        lastPoints.emplace_back(tel.wx, tel.wy);
-                        g_bridge.pushFoundAt(item.hash, tel.wx, tel.wy, std::move(lastPoints));
+                        lastPoints.emplace_back(syncPosition.wx, syncPosition.wy);
+                        g_bridge.pushFoundAt(item.hash, syncPosition.wx, syncPosition.wy, std::move(lastPoints));
                     }
                     continue;
                 }
                 if (!answered || !item.stat.done(static_cast<uint32_t>(value & 0xFFFFFFFFull))) continue;
                 item.reported = true;
-                if (!lmap::isPoolKind(item.kind) || !statBaselineDone || !tel.valid) {
+                if (!lmap::isPoolKind(item.kind) || !statBaselineDone || !syncPosition.valid) {
                     pushFoundOnce(item.hash);
                 } else {
-                    statFinds.add({item.hash, tel.wx, tel.wy, recentPath});
+                    statFinds.add({item.hash, syncPosition.wx, syncPosition.wy, recentPath});
                 }
             }
             if (statCursor >= statItems.size()) {
@@ -1081,13 +1185,20 @@ void scriptMain() {
                 }
                 statCursor = 0;
                 statBaselineDone = true;
-                statResumeTick = ticks + 90;  // a stunt must be seen while the player is still near
+                statPending = false;
             }
         }
 
+        if (runSync && !scanPending && !extraPending && !statPending) {
+            scanPending = confirmCategory || syncAgain;
+            extraPending = statPending = syncAgain;
+            confirmCategory = syncAgain = false;
+        }
+        if (measure && runSync) g_bridge.perf.elapsed(syncPhase, syncStart);
+
         // 5. Optional research probe (see probe_names.txt above)
         if (probeCursor < probeNames.size() && pedValidTicks > 240) {
-            for (int n = 0; n < 40 && probeCursor < probeNames.size(); ++n, ++probeCursor) {
+            for (int n = 0; n < 40 && probeCursor < probeNames.size() && budget.available(); ++n, ++probeCursor) {
                 // A line is a name, or a raw id written 0x1234ABCD
                 const std::string& name = probeNames[probeCursor];
                 const uint64_t id = name.rfind("0x", 0) == 0 ? std::strtoul(name.c_str(), nullptr, 16) : joaat(name);
@@ -1119,21 +1230,6 @@ void scriptMain() {
             }
         }
 
-        if (progressOk && pedValidTicks > 120 && ticks >= progressResumeTick) {
-            progressResumeTick = ticks + 300;
-            constexpr uint32_t totalProgressStat = 0xD3526971u;
-            alignas(16) uint64_t statId[4];
-            alignas(16) uint64_t value[2] = {0, 0};
-            lmap::makeStatId(totalProgressStat, 0, joaat("story000"), statId);
-            const bool answered = vh::invoke<int>(ID_STAT_ID_GET_FLOAT, reinterpret_cast<uint64_t>(statId),
-                                                  reinterpret_cast<uint64_t>(value)) != 0;
-            float completion = std::bit_cast<float>(static_cast<uint32_t>(value[0]));
-            if (answered && std::isfinite(completion) && completion >= 0.0f && completion <= 100.5f &&
-                saveWatch.completion(std::min(completion, 100.0f)) == lmap::SaveWatch::Sign::Progress) {
-                restartSync(false);
-            }
-        }
-
         // 5b. Research: statistics of data/stat_probe.txt
         if (statProbeCursor < statProbes.size() && scanBaselineDone && pedValidTicks > 240) {
             if (!statNativesOk) {
@@ -1141,7 +1237,7 @@ void scriptMain() {
                 statProbeCursor = statProbes.size();
             }
             const uint32_t story000 = joaat("story000");
-            for (int n = 0; n < 24 && statProbeCursor < statProbes.size(); ++n, ++statProbeCursor) {
+            for (int n = 0; n < 24 && statProbeCursor < statProbes.size() && budget.available(); ++n, ++statProbeCursor) {
                 const auto& e = statProbes[statProbeCursor];
                 std::string line = e.label;
                 for (int o = e.hasOwner ? 1 : 0; o < 2; ++o) {
@@ -1189,7 +1285,7 @@ void scriptMain() {
         }
         if (!statProbeResults.empty() && statProbeCursor >= statProbes.size() && tel.valid && ticks >= watchResumeTick) {
             const uint32_t story000 = joaat("story000");
-            for (int n = 0; n < 24 && watchCursor < statProbes.size(); ++watchCursor) {
+            for (int n = 0; n < 24 && watchCursor < statProbes.size() && budget.available(); ++watchCursor) {
                 const auto& e = statProbes[watchCursor];
                 if (!lmap::StatWatch::watched(e.label)) continue;
                 ++n;
@@ -1230,156 +1326,154 @@ void scriptMain() {
             }
         }
 
-        // 6. Game pins
-        if (pedValidTicks > 120) g_pinIcons.tick(ticks);
-        const uint32_t defaultStyle = joaat(g_overlay.config().pinFallbackStyle);
-
-        bool mapPinsChanged = false;
-        // 6b. Keep the current marker blips, changing collected looks on the same handles.
-        if (hasBlips && !blipFailed && pedValidTicks > 120 && !tel.screenFadedOut) {
-          const bool targetsChanged = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected);
-          if (targetsChanged) {
-            mapPinsChanged = true;
-            if (dimCollected) {
+        // Pin operations share the tick deadline with progress and pool work.
+        const bool pinWorkAllowed = pedValidTicks > 120 && !tel.screenFadedOut && !mapOpen;
+        const bool hasPinRequest = blipSeenVersion != g_bridge.publishedPinVersion.load(std::memory_order_acquire);
+        const bool pinWork = pinWorkAllowed && (hasPinRequest || plannedLoad != gameLoad || pinQueue.pending() || selectPins);
+        const bool iconWork = pinWorkAllowed && g_pinIcons.pending();
+        const auto queueStart = measure && (pinWork || iconWork) ? lmap::qpcNow() : 0;
+        if (pinWork && hasBlips && !blipFailed && budget.available()) {
+            if (g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected) || (!selectPins && plannedLoad != gameLoad)) {
+                selectPins = true;
+                selectionCursor = selectedCount = 0;
+                pinQueue.replace({});
+            }
+            const auto prepareDim = [&](lmap::SharedBridge::GamePinTarget& target) {
+                if (!target.dimmed) return true;
                 const bool canDim = hasBlipSetStyle && g_pinIcons.hasStyleApi();
-                if (!canDim && !loggedMissingDim) {
-                    loggedMissingDim = true;
-                    vh::log("Game pins: hiding collected pins, %s unavailable",
-                            hasBlipSetStyle ? "VISE map style API" : "MAP::_BLIP_SET_STYLE");
-                }
-                const size_t cap = static_cast<size_t>(std::max(0, g_bridge.blipCap.load()));
-                size_t count = 0;
-                for (auto& target : blipTargets) {
-                    if (count == cap) break;
-                    if (target.dimmed) {
-                        if (!canDim) continue;
-                        const uint32_t parent = target.style != 0 ? target.style : defaultStyle;
-                        target.dimStyle = g_pinIcons.dimStyle(parent, target.sprite);
-                        if (!target.dimStyle || refusedDimStyles.count(target.dimStyle)) continue;
+                if (!canDim) {
+                    if (!loggedMissingDim) {
+                        loggedMissingDim = true;
+                        vh::log("Game pins: hiding collected pins, %s unavailable",
+                                hasBlipSetStyle ? "VISE map style API" : "MAP::_BLIP_SET_STYLE");
                     }
-                    blipTargets[count++] = target;
+                    return false;
                 }
-                blipTargets.resize(count);
-            }
-            std::unordered_map<uint64_t, const lmap::SharedBridge::GamePinTarget*> wanted;
-            wanted.reserve(blipTargets.size());
-            for (const auto& t : blipTargets) wanted.emplace(t.id, &t);
-            std::unordered_set<uint64_t> keptIds;
-            for (auto& b : blips) {
-                // A blip the game dropped by itself (another save loaded) is simply forgotten
-                if (!blipExists(b.handle)) {
-                    b.handle = 0;
-                    continue;
-                }
-                const auto it = wanted.find(b.targetId);
-                if (it == wanted.end()) {
-                    removeBlip(b.handle);
-                    b.handle = 0;
-                    continue;
-                }
-                const auto& target = *it->second;
-                if (b.dimmed != target.dimmed) {
-                    const uint32_t style = target.dimmed ? target.dimStyle :
-                                           (target.style != 0 ? target.style : defaultStyle);
-                    if (!setCollectedLook(b.handle, style, target)) {
-                        removeBlip(b.handle);
-                        b.handle = 0;
-                        if (target.dimmed) keptIds.insert(b.targetId);
-                        continue;
+                target.dimStyle = g_pinIcons.dimStyle(target.style ? target.style : defaultStyle, target.sprite);
+                return target.dimStyle && !refusedDimStyles.contains(target.dimStyle);
+            };
+            if (selectPins) {
+                const auto cap = static_cast<size_t>(std::max(0, g_bridge.blipCap.load()));
+                const bool needsSelection = dimCollected && blipTargets.size() > cap;
+                if (needsSelection) {
+                    while (selectionCursor < blipTargets.size() && selectedCount < cap && budget.available()) {
+                        auto target = blipTargets[selectionCursor++];
+                        if (prepareDim(target)) blipTargets[selectedCount++] = target;
                     }
-                    b.dimmed = target.dimmed;
                 }
-                keptIds.insert(b.targetId);
+                if (!needsSelection || selectionCursor == blipTargets.size() || selectedCount == cap) {
+                    if (needsSelection) blipTargets.resize(selectedCount);
+                    std::unordered_map<uint64_t, const lmap::SharedBridge::GamePinTarget*> wanted;
+                    wanted.reserve(blipTargets.size());
+                    for (const auto& target : blipTargets) wanted.emplace(target.id, &target);
+                    std::vector<PinStep> steps;
+                    steps.reserve(blips.size() + blipTargets.size());
+                    for (const auto& [id, live] : blips) {
+                        const auto it = wanted.find(id);
+                        const auto* target = it == wanted.end() ? nullptr : it->second;
+                        const auto change = lmap::pinDelta(live.target, target);
+                        if (change == lmap::PinDelta::Replace || change == lmap::PinDelta::Remove)
+                            steps.push_back({id, nullptr});
+                        else if (change == lmap::PinDelta::Restyle || live.validatedLoad != gameLoad)
+                            steps.push_back({id, target});
+                    }
+                    for (const auto& target : blipTargets) {
+                        const auto it = blips.find(target.id);
+                        if (it == blips.end() || lmap::pinDelta(it->second.target, &target) == lmap::PinDelta::Replace)
+                            steps.push_back({target.id, &target});
+                    }
+                    pinQueue.replace(std::move(steps));
+                    plannedLoad = gameLoad;
+                    selectPins = false;
+                }
             }
-            blips.erase(std::remove_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.handle == 0; }),
-                        blips.end());
-            blipPending.clear();
-            blipNext = 0;
-            for (size_t i = 0; i < blipTargets.size(); ++i) {
-                if (keptIds.insert(blipTargets[i].id).second) blipPending.push_back(i);
-            }
-          }
-            const float z = static_cast<float>(tel.wz);
-            for (int made = 0; blipNext < blipPending.size() && made < 300; ++made) {
-                const auto& target = blipTargets[blipPending[blipNext++]];
-                if (target.dimmed && refusedDimStyles.count(target.dimStyle)) continue;
-                const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
-                const uint32_t style = target.style != 0 ? target.style : defaultStyle;
+            pinQueue.run(budget, [&](const PinStep& step) {
+                const auto erase = [&](auto it, bool exists) {
+                    if (exists) removeBlip(it->second.handle);
+                    ownedHandles.erase(static_cast<uint32_t>(it->second.handle));
+                    liveRemoved.push_back(it->second.target.mapGenieId);
+                    blips.erase(it);
+                };
+                const auto live = blips.find(step.id);
+                if (!step.target) {
+                    if (live != blips.end()) erase(live, blipExists(live->second.handle));
+                    return true;
+                }
+                auto target = *step.target;
+                const uint32_t style = target.style ? target.style : defaultStyle;
+                if (live != blips.end()) {
+                    const bool exists = live->second.validatedLoad == gameLoad || blipExists(live->second.handle);
+                    if (!exists) {
+                        erase(live, false);
+                    } else if (live->second.target.dimmed == target.dimmed) {
+                        live->second.validatedLoad = gameLoad;
+                        return true;
+                    } else if ((!target.dimmed || prepareDim(target)) &&
+                               setCollectedLook(live->second.handle, target.dimmed ? target.dimStyle : style, target)) {
+                        live->second.target = target;
+                        live->second.validatedLoad = gameLoad;
+                        return true;
+                    } else {
+                        erase(live, true);
+                        if (target.dimmed) return true;
+                    }
+                }
+                if (target.dimmed && !prepareDim(target)) return true;
+                const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), static_cast<float>(tel.wz)};
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
                 bool exists = blipExists(handle);
                 if (!exists && style != defaultStyle) {
-                    // A style this build does not know: fall back to the default one
                     handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(defaultStyle), pos);
                     exists = blipExists(handle);
                 }
-                const bool setSprite = exists && target.sprite != 0 && hasBlipSprite;
-                if (blipLogged[target.rule]++ < 2) {
-                    vh::log("Game pins: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X",
-                            target.rule, pos.x, pos.y, pos.z, handle, exists ? 1 : 0, style, setSprite ? target.sprite : 0u,
-                            target.label);
-                }
                 if (!exists) {
-                    blipPending.clear();
-                    blipNext = 0;
                     const int took = static_cast<int>(blips.size());
                     if (took < 300) {
                         blipFailed = true;
-                        vh::log("Game pins: the game refused the blip after %d, feature stopped for this session", took);
+                        vh::log("Game pins: the game refused a blip after %d", took);
                     } else {
-                        // Room is left for the game's own blips; the farthest ones go at the next list
                         g_bridge.blipCap.store(took - 200);
-                        vh::log("Game pins: the game refused a blip after %d, kept at most %d, nearest first", took, took - 200);
+                        vh::log("Game pins: the game refused a blip after %d, keeping up to %d", took, took - 200);
                     }
-                    break;
+                    return false;
                 }
                 if (target.dimmed) {
                     if (!setCollectedLook(handle, target.dimStyle, target)) {
                         removeBlip(handle);
-                        continue;
+                        return true;
                     }
                 } else {
                     setBlipDetails(handle, target);
                 }
-                blips.push_back({handle, target.id, target.dimmed, target.mapGenieId});
-                if (target.mapGenieId != 0) mapPinsChanged = true;
-            }
-            const bool batchDone = !blipPending.empty() && blipNext == blipPending.size();
-            if (batchDone) {
-                if (blipDoneLogs++ < 5) vh::log("Game pins: %zu blips on the map", blips.size());
-                blipPending.clear();
-                blipNext = 0;
-            }
-            if (!dimCollected) {
-                lastDimCount = static_cast<size_t>(-1);
-            } else if (blipPending.empty() && (targetsChanged || batchDone)) {
-                const size_t count = std::count_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.dimmed; });
-                if (count != lastDimCount) {
-                    vh::log("Game pins: %zu collected shown dimmed", count);
-                    lastDimCount = count;
-                }
+                blips.emplace(step.id, LiveBlip{handle, target, gameLoad});
+                ownedHandles.insert(static_cast<uint32_t>(handle));
+                liveAdded.push_back(target.mapGenieId);
+                return true;
+            });
+            if (!liveAdded.empty() || !liveRemoved.empty()) {
+                g_bridge.changeLiveMapGenieIds(liveAdded, liveRemoved);
+                liveAdded.clear();
+                liveRemoved.clear();
             }
         }
+        if (iconWork && !pinQueue.pending() && !selectPins && budget.available()) g_pinIcons.tick(ticks, budget);
+        if (measure && (pinWork || iconWork)) g_bridge.perf.elapsed(lmap::PerfLog::Queue, queueStart);
 
-        if (mapPinsChanged) {
-            std::unordered_set<int64_t> ids;
-            for (const auto& b : blips) {
-                if (b.mapGenieId != 0) ids.insert(b.mapGenieId);
-            }
-            g_bridge.setLiveMapGenieIds(std::move(ids));
+        // Pool and coordinate reads share scratch and resume on the next script tick.
+        const bool canScanNow = canReadBlips && tel.valid && !tel.screenFadedOut && !mapOpen;
+        if (canScanNow && blipProbeOn && initialScanMs == 0) initialScanMs = nowMs + 30000;
+        if (!services && !blipProbeOn) {
+            probeReading = walkingPool = false;
+            mapCloseScanMs = 0;
         }
-
-        // 7. Read the pool once per scan, then ask for coordinates in batches on the script thread.
-        const bool canScanNow = canReadBlips && tel.valid && !tel.screenFadedOut &&
-                                !g_bridge.nativeMapOpen.load(std::memory_order_relaxed);
-        if (canScanNow && initialScanMs == 0) initialScanMs = GetTickCount64() + 30000;
-        if (canScanNow && (services || blipProbeOn) && !probeReading) {
-            const ULONGLONG nowMs = GetTickCount64();
-            const bool initialDue = !initialScanDone && nowMs >= initialScanMs;
-            const bool closeDue = mapCloseScanMs != 0 && nowMs >= mapCloseScanMs;
-            if (initialDue || closeDue) {
-                if (initialDue) initialScanDone = true;
-                if (closeDue) mapCloseScanMs = 0;
-                ++probeRuns;
+        const bool initialDue = blipProbeOn && !initialScanDone && initialScanMs && nowMs >= initialScanMs;
+        const bool closeDue = mapCloseScanMs && nowMs >= mapCloseScanMs;
+        const bool scanWork = canScanNow && (initialDue || closeDue || probeReading);
+        const auto scanStart = measure && scanWork ? lmap::qpcNow() : 0;
+        if (scanWork && !probeReading && budget.available()) {
+            initialScanDone |= initialDue;
+            if (closeDue) mapCloseScanMs = 0;
+            ++probeRuns;
                 if (blipProbeOn && !probeData) {
                     probeData = std::make_unique<lmap::Dataset>();
                     probeData->loadFromJson(dataDir / "data" / "mapgenie.json", lmap::ProgressStore{});
@@ -1389,46 +1483,62 @@ void scriptMain() {
                         probeKnownSprites.insert(static_cast<uint32_t>(std::strtoul(text.c_str() + at + 2, nullptr, 16)));
                     }
                 }
-                probeBlips.assign(lmap::kBlipPoolMaxCount, lmap::ProbeBlip{});
-                size_t read = 0;
-                const auto result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
-                                                       &probeHeader, probeBlips.data(), probeBlips.size(), &read, &probeUnreadable);
-                scanForServices = services;
-                if (result != lmap::PoolRead::Ok) {
-                    probeBlips.clear();
-                    if (services) g_bridge.pushServiceBlips({});
-                    vh::log("Blip pool: %s", lmap::blipPoolError(result));
-                } else {
-                    probeBlips.resize(read);
-                    std::unordered_set<uint32_t> own;
-                    for (const auto& b : blips) own.insert(static_cast<uint32_t>(b.handle));
-                    const size_t before = probeBlips.size();
-                    probeBlips.erase(std::remove_if(probeBlips.begin(), probeBlips.end(),
-                                                    [&own](const lmap::ProbeBlip& b) { return own.count(b.handle) != 0; }),
-                                     probeBlips.end());
-                    probeOwn = before - probeBlips.size();
-                    blipProbeCursor = 0;
-                    probeReading = true;
-                    if (blipProbeOn) {
-                        std::ostringstream fow;
-                        if (canQueryFow) logFowProbe(fow, tel);
-                        else fow << "# FOW native unavailable\n";
-                        probeFow = fow.str();
-                    }
-                }
+            scanForServices = services;
+            poolCursor = 0;
+            probeOwn = probeUnreadable = 0;
+            blipProbeCursor = 0;
+            probeBlips.clear();
+            probeHeader = {};
+            walkingPool = probeReading = true;
+            if (blipProbeOn) {
+                std::ostringstream fow;
+                if (canQueryFow) logFowProbe(fow, tel);
+                else fow << "# FOW native unavailable\\n";
+                probeFow = fow.str();
             }
         }
-        if (probeReading && canScanNow) {
-            for (int n = 0; n < 100 && blipProbeCursor < probeBlips.size(); ++n, ++blipProbeCursor) {
-                auto& b = probeBlips[blipProbeCursor];
-                const vh::Vector3 at = vh::invoke<vh::Vector3>(ID_GET_BLIP_COORDS, static_cast<uint64_t>(b.handle));
+        if (scanWork && probeReading) {
+            while (walkingPool && budget.available()) {
+                size_t read = 0;
+                uint32_t unreadable = 0;
+                const auto result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
+                    &probeHeader, poolScratch.data(), poolScratch.size(), &read, &unreadable, &poolCursor,
+                    static_cast<uint32_t>(poolScratch.size()));
+                if (result != lmap::PoolRead::Ok) {
+                    vh::log("Blip pool: %s", lmap::blipPoolError(result));
+                    walkingPool = probeReading = false;
+                    probeBlips.clear();
+                    break;
+                }
+                probeUnreadable += unreadable;
+                for (size_t i = 0; i < read; ++i) {
+                    const auto& blip = poolScratch[i];
+                    if (ownedHandles.contains(blip.handle)) {
+                        ++probeOwn;
+                    } else if (blipProbeOn || g_bridge.serviceSprites.contains(blip.sprite)) {
+                        probeBlips.push_back(blip);
+                    }
+                }
+                walkingPool = poolCursor < probeHeader.count;
+            }
+            while (probeReading && !walkingPool && blipProbeCursor < probeBlips.size() && budget.available()) {
+                auto& b = probeBlips[blipProbeCursor++];
+                if (ownedHandles.contains(b.handle) || !blipExists(static_cast<int>(b.handle))) continue;
+                const auto at = vh::invoke<vh::Vector3>(ID_GET_BLIP_COORDS, static_cast<uint64_t>(b.handle));
                 b.x = at.x;
                 b.y = at.y;
                 b.z = at.z;
             }
-            if (blipProbeCursor >= probeBlips.size()) {
+            if (probeReading && !walkingPool && blipProbeCursor == probeBlips.size()) {
                 probeReading = false;
-                if (scanForServices) g_bridge.pushServiceBlips(probeBlips);
+                if (scanForServices && services) {
+                    std::vector<lmap::ProbeBlip> matches;
+                    for (const auto& blip : probeBlips) {
+                        if ((blip.x != 0.0f || blip.y != 0.0f) && g_bridge.serviceSprites.contains(blip.sprite))
+                            matches.push_back(blip);
+                    }
+                    g_bridge.pushServiceBlips(std::move(matches));
+                }
                 if (blipProbeOn) {
                     std::ofstream out(dataDir / "blip_probe.txt", probeFileWritten ? std::ios::app : std::ios::trunc);
                     probeFileWritten = true;
@@ -1476,7 +1586,8 @@ void scriptMain() {
             }
         }
 
-        vh::wait(0);
+        if (measure && scanWork) g_bridge.perf.elapsed(lmap::PerfLog::Scan, scanStart);
+        waitForTick();
     }
 
     leaveGame();

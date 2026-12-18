@@ -61,6 +61,7 @@ private:
     int m_width = 1280;
     int m_height = 720;
     float m_dpi = 96.0f;
+    bool m_screenFaded = false;
     bool m_visible = false;
     bool m_graphicsSeen = false;  // made at least once: if not, this system may never show the overlay
     UINT m_swapChainFlags = 0;
