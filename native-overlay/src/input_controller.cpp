@@ -156,6 +156,18 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         }
         return;
     }
+    if (btnId >= BTN_PIN_MODE_0 && btnId < BTN_PIN_MODE_0 + Config::kPinModes) {
+        st.cfg.pinMode = btnId - BTN_PIN_MODE_0;
+        st.listScroll = 0.0f;
+        st.listCursor = 0;
+        st.saveConfig();
+        return;
+    }
+    if (btnId == SET_TELEPORT_KEY) {
+        st.cfg.setKey(KeyAction::Teleport, st.cfg.key(KeyAction::Teleport) != 0 ? 0u : static_cast<UINT>('G'));
+        st.saveConfig();
+        return;
+    }
     if (btnId >= BTN_THEME_0 && btnId < BTN_THEME_0 + Config::kIconStyles) {
         st.cfg.iconStyle = btnId - BTN_THEME_0;
         st.saveConfig();
@@ -491,7 +503,7 @@ void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
     } else if (row.kind == MenuListRow::Kind::Group) {
         auto& ds = st.data.datasetFor(row.source);
         if (toggleGroupBox) {
-            ds.toggleGroup(row.groupIdx);
+            ds.toggleGroup(row.groupIdx, st.cfg.gamePins ? st.cfg.pinMode : -1);
             st.saveFilters();
         }
         else ds.groups[row.groupIdx].expanded = !ds.groups[row.groupIdx].expanded;

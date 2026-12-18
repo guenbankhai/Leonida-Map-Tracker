@@ -183,19 +183,21 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
 
         // 2. Floating Walkthrough Detail Card (shown when hovering a pin on native map OR pinning from menu)
         if (!(st.menuOpen && st.setupOpen) && st.activeDetailMarker().valid() &&
-            ((st.nativeMap.active && st.cfg.overlayEnabled && !st.cfg.gamePins) || st.menuOpen)) {
+            !st.cfg.gamePins && ((st.nativeMap.active && st.cfg.overlayEnabled) || st.menuOpen)) {
             renderDetailCard(dc, st, icons, tel);
         }
 
         // 3. Compact Left-Side Control Menu (leaving the game's live native map visible beside it!)
         if (st.menuOpen && st.setupOpen) {
             renderSetup(dc, st, icons);
+        } else if (st.menuOpen && st.cfg.gamePins) {
+            renderPinMenu(dc, st, icons, tel);
         } else if (st.menuOpen) {
             renderControlMenu(dc, st, icons, tel);
         }
 
         // 4. Transient toast feedback
-        if (st.toastTimer > 0.0 && !st.toastText.empty() && (st.menuOpen || !st.cfg.gamePins)) {
+        if (st.toastTimer > 0.0 && !st.toastText.empty() && !st.cfg.gamePins) {
             renderToast(dc, st);
         }
     }
@@ -915,9 +917,63 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
     D2D1_RECT_F footR = D2D1::RectF(st.menuRect.left + 10.0f, st.menuRect.bottom - footerH,
                                     st.menuRect.right - 10.0f, st.menuRect.bottom - 6.0f);
 
-    // Scrollable main list region
+    renderMenuList(dc, st, icons, tel, y, footR.top - 6.0f);
+
+    // Menu Footer: Keyboard & Mouse prompt summary
+    m_brush->SetColor(rgba(0x24314A, 1.0f));
+    dc->DrawLine(D2D1::Point2F(st.menuRect.left + 10.0f, footR.top),
+                 D2D1::Point2F(st.menuRect.right - 10.0f, footR.top), m_brush.Get(), 1.0f);
+    std::wstring footTxt = tr(st, st.keyCapture >= 0 ? "ui.key_footer" : "ui.click_map_to_return_tab_source");
+    m_brush->SetColor(rgba(0x8FA5C8, 0.95f));
+    dc->DrawText(footTxt.c_str(), static_cast<UINT32>(footTxt.size()), m_fontSmallCenter.Get(), footR, m_brush.Get());
+}
+
+// Game pins: the menu of its own. One pin mode at a time, the groups and categories of that mode, two
+// settings. The game's scripts stand still while its map is open: what changes then reaches the map
+// once it is closed.
+void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                               const PlayerTelemetry& tel) {
+    const float panelW = std::clamp(st.viewW * 0.21f, 330.0f, 395.0f);
+    st.menuRect = D2D1::RectF(20.0f, 54.0f, 20.0f + panelW, st.viewH - 26.0f);
+    drawPanel(dc, st.menuRect, 12.0f, 0.95f * st.cfg.menuOpacity, 0xFF4DA6);
+    const float x0 = st.menuRect.left + 12.0f;
+    const float x1 = st.menuRect.right - 12.0f;
+    float y = st.menuRect.top + 12.0f;
+
+    const std::wstring title = tr(st, "pins.title");
+    m_brush->SetColor(rgba(0x38E8FF, 1.0f));
+    dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), m_fontTitle.Get(),
+                 D2D1::RectF(x0, y, x1 - 76.0f, y + 24.0f), m_brush.Get());
+    const D2D1_RECT_F langR = D2D1::RectF(x1 - 74.0f, y, x1 - 30.0f, y + 24.0f);
+    drawPillButton(dc, st, BTN_LANG_TOGGLE, langR, languageShortLabel(st.texts).c_str(), true,
+                   ptIn(langR, st.mouseX, st.mouseY), 0x38E8FF);
+    const D2D1_RECT_F closeR = D2D1::RectF(x1 - 26.0f, y, x1, y + 24.0f);
+    drawPillButton(dc, st, BTN_CLOSE_MENU, closeR, L"✕", false, ptIn(closeR, st.mouseX, st.mouseY), 0xFF5E7E);
+    y += 32.0f;
+
+    const char* modeKeys[Config::kPinModes] = {"pins.mode.services", "pins.mode.loot", "pins.mode.challenges"};
+    const float modeW = (x1 - x0 - 10.0f) / Config::kPinModes;
+    for (int m = 0; m < Config::kPinModes; ++m) {
+        const D2D1_RECT_F r = D2D1::RectF(x0 + m * (modeW + 5.0f), y, x0 + m * (modeW + 5.0f) + modeW, y + 28.0f);
+        drawPillButton(dc, st, BTN_PIN_MODE_0 + m, r, tr(st, modeKeys[m]), st.cfg.pinMode == m,
+                       ptIn(r, st.mouseX, st.mouseY), 0x38E8FF);
+    }
+    y += 36.0f;
+
+    const std::wstring note = tr(st, st.nativeMap.active ? "pins.apply_on_close" : "pins.hint");
+    m_brush->SetColor(st.nativeMap.active ? rgba(0xFFAA3B, 1.0f) : rgba(0x9BB0CE, 0.92f));
+    dc->DrawText(note.c_str(), static_cast<UINT32>(note.size()), m_fontSmall.Get(),
+                 D2D1::RectF(x0, y, x1, y + 34.0f), m_brush.Get());
+    y += 38.0f;
+
+    renderMenuList(dc, st, icons, tel, y, st.menuRect.bottom - 8.0f);
+}
+
+// The scrolling list of the menu between top and bottom: filters, search results, checklist or settings
+void UiRenderer::renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                                const PlayerTelemetry& tel, float top, float bottom) {
     st.rebuildMenuRows(tel);
-    st.listRect = D2D1::RectF(st.menuRect.left + 6.0f, y, st.menuRect.right - 6.0f, footR.top - 6.0f);
+    st.listRect = D2D1::RectF(st.menuRect.left + 6.0f, top, st.menuRect.right - 6.0f, bottom);
     float listH = std::max(1.0f, st.listRect.bottom - st.listRect.top);
     float totalH = static_cast<float>(st.menuRows.size()) * kRowH;
     st.listMaxScroll = std::max(0.0f, totalH - listH);
@@ -956,7 +1012,12 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
             const auto& ds = st.data.datasetFor(row.source);
             const auto& g = ds.groups[row.groupIdx];
             int enabledCats = 0;
-            for (int ci : g.categoryIndices) if (ds.categories[ci].enabled) ++enabledCats;
+            size_t groupCats = 0;  // with game pins, those of the shown mode
+            for (int ci : g.categoryIndices) {
+                if (st.cfg.gamePins && ds.categories[ci].pinMode != st.cfg.pinMode) continue;
+                ++groupCats;
+                if (ds.categories[ci].enabled) ++enabledCats;
+            }
 
             m_brush->SetColor(raw(g.rgb, 0.95f));
             dc->FillRectangle(D2D1::RectF(rr.left + 3.0f, rr.top + 5.0f, rr.left + 6.0f, rr.bottom - 5.0f), m_brush.Get());
@@ -970,7 +1031,7 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                          D2D1::RectF(rr.left + 12.0f, rr.top, rr.right - 68.0f, rr.bottom), m_brush.Get());
 
             wchar_t cnt[32];
-            std::swprintf(cnt, 32, L"%d/%zu", enabledCats, g.categoryIndices.size());
+            std::swprintf(cnt, 32, L"%d/%zu", enabledCats, groupCats);
             D2D1_RECT_F br = D2D1::RectF(rr.right - 58.0f, rr.top + 4.0f, rr.right - 6.0f, rr.bottom - 4.0f);
             drawValue(dc, br, cnt, enabledCats > 0);
         } else if (row.kind == MenuListRow::Kind::Category) {
@@ -1117,6 +1178,10 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                 case SET_UPDATE_CHECK:
                     name = tr(st, "ui.update_check");
                     on = st.cfg.updateCheck == 1; val = on ? tr(st, "ui.on_2") : tr(st, "ui.off"); break;
+                case SET_TELEPORT_KEY:
+                    name = tr(st, "pins.teleport_key");
+                    on = st.cfg.key(KeyAction::Teleport) != 0;
+                    val = on ? st.actionLabel(KeyAction::Teleport) : tr(st, "ui.off"); break;
                 case SET_KEYS_RESET:
                     name = tr(st, "ui.keys_reset");
                     on = false; val = tr(st, "ui.reset"); break;
@@ -1208,14 +1273,6 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
         dc->FillRoundedRectangle(round(D2D1::RectF(st.listRect.right - 5.0f, thumbY, st.listRect.right - 1.0f, thumbY + thumbH), 2.0f), m_brush.Get());
     }
     dc->PopAxisAlignedClip();
-
-    // Menu Footer: Keyboard & Mouse prompt summary
-    m_brush->SetColor(rgba(0x24314A, 1.0f));
-    dc->DrawLine(D2D1::Point2F(st.menuRect.left + 10.0f, footR.top),
-                 D2D1::Point2F(st.menuRect.right - 10.0f, footR.top), m_brush.Get(), 1.0f);
-    std::wstring footTxt = tr(st, st.keyCapture >= 0 ? "ui.key_footer" : "ui.click_map_to_return_tab_source");
-    m_brush->SetColor(rgba(0x8FA5C8, 0.95f));
-    dc->DrawText(footTxt.c_str(), static_cast<UINT32>(footTxt.size()), m_fontSmallCenter.Get(), footR, m_brush.Get());
 }
 
 void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,

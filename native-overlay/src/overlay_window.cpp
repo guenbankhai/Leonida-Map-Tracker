@@ -1,4 +1,5 @@
 #include "overlay_window.h"
+#include "game_pin_icons.h"
 #include "game_build.h"
 #include "collect_notice.h"
 #include "setup_guide.h"
@@ -516,7 +517,7 @@ void OverlayWindow::threadMain() {
         vh::log("Cursor probe: writing cursor_probe.txt while the map is open");
     }
     // Game pins: the game's own text for each MapGenie category (data/game_pins.txt), and the
-    // MapGenie icon made a map sprite by scripts/leonida_pins.luau, read from its lines in vise.log
+    // MapGenie icons of the shown pin mode, made map sprites by the script thread
     std::unordered_map<int, uint32_t> pinLabels;
     {
         std::ifstream f(m_state.baseDir / "data" / "game_pins.txt");
@@ -530,30 +531,13 @@ void OverlayWindow::threadMain() {
         }
     }
     std::unordered_map<int, uint32_t> pinSprites;
-    const auto viseLogPath = m_state.baseDir.parent_path().parent_path() / "vise.log";
-    std::streamoff viseLogRead = 0;
-    const auto readPinSprites = [&] {
-        std::ifstream f(viseLogPath, std::ios::binary);
-        if (!f) return;
-        f.seekg(0, std::ios::end);
-        const std::streamoff size = f.tellg();
-        if (size < viseLogRead) viseLogRead = 0;  // a new game session wrote a new log
-        if (size == viseLogRead) return;
-        f.seekg(viseLogRead);
-        std::string text(static_cast<size_t>(size - viseLogRead), '\0');
-        f.read(text.data(), static_cast<std::streamsize>(text.size()));
-        const size_t complete = text.rfind('\n');
-        if (complete == std::string::npos) return;
-        viseLogRead += static_cast<std::streamoff>(complete + 1);
-        const size_t before = pinSprites.size();
-        for (size_t at = text.find("LMT_SPRITE "); at != std::string::npos && at < complete;
-             at = text.find("LMT_SPRITE ", at + 1)) {
-            int id = 0;
-            unsigned int sprite = 0;
-            if (std::sscanf(text.c_str() + at + 11, "%d %X", &id, &sprite) == 2 && sprite != 0) pinSprites[id] = sprite;
-        }
-        if (pinSprites.size() != before) vh::log("Game pins: %zu MapGenie icons ready in the game", pinSprites.size());
-    };
+    RgbaImage pinAtlas;
+    if (m_state.cfg.gamePins && !decodePngRgba(m_state.baseDir / "icons" / "mapgenie_atlas.png", pinAtlas)) {
+        vh::log("Game pins: icons/mapgenie_atlas.png could not be read, the pins keep the game's icon");
+    }
+    int pinIconMode = -1;         // the mode whose icons were asked last
+    uint64_t pinIconAsked = 0;
+    double pinIconAskedSec = 0.0;
     if (m_state.cfg.gamePins) vh::log("Game pins: %zu category names", pinLabels.size());
     MinimapIconRules iconRules;
     if (!iconRules.load(m_state.baseDir / "data" / "minimap_icons.txt")) iconRules.loadDefaults();
@@ -881,17 +865,29 @@ void OverlayWindow::threadMain() {
         // Game pins: every shown marker, made while playing (the game's scripts stand still while the pause
         // map is open), each kept off the minimap by a modifier
         const bool gamePins = m_state.cfg.gamePins;
+        if (m_bridge && gamePins && pinIconMode != m_state.cfg.pinMode) {
+            pinIconMode = m_state.cfg.pinMode;
+            auto icons = pinAtlas.pixels.empty() ? std::vector<SharedBridge::PinIcon>{}
+                                                 : cutPinIcons(m_state.data.mapgenie, pinIconMode, pinAtlas);
+            vh::log("Game pins: mode %s, %zu icons asked", Config::pinModeName(pinIconMode), icons.size());
+            pinIconAsked = m_bridge->askPinIcons(std::move(icons));
+            pinIconAskedSec = nowSec;
+            minimapNextSec = 0.0;
+        }
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
-            if (gamePins) readPinSprites();
+            // A new mode waits a while for its icons, its blips are made once with them; the old ones go meanwhile
+            const bool iconsReady = !gamePins || m_bridge->pinIconsMade(pinSprites) == pinIconAsked ||
+                                    nowSec - pinIconAskedSec > 15.0;
             const bool allPins = gamePins && m_state.cfg.overlayEnabled;
-            const bool wanted = tel.valid && (allPins || m_state.cfg.minimapBlips > 0);
+            const bool wanted = tel.valid && (allPins || m_state.cfg.minimapBlips > 0) && iconsReady;
             if (wanted) {
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
                                                 allPins ? 1.0e7 : static_cast<double>(m_state.cfg.minimapBlipRange),
                                                 allPins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
                                                         : static_cast<size_t>(m_state.cfg.minimapBlips),
-                                                minimapNear, allPins && !m_state.hidingCollected());
+                                                minimapNear, allPins && !m_state.hidingCollected(),
+                                                gamePins ? m_state.cfg.pinMode : -1);
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
                 for (const auto& n : minimapNear) {

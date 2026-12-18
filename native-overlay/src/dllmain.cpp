@@ -1,5 +1,7 @@
 #include <windows.h>
+#include <vise/game_ui.hpp>
 #include <algorithm>
+#include <cstddef>
 #include <bit>
 #include <atomic>
 #include <cmath>
@@ -231,6 +233,79 @@ void watchLanding(ActiveTeleport& tp) {
     tp.watchUntilMs = 0;
     vh::log("Teleport: ground %.1f found above the player (%.1f), lifted onto it", floor.groundZ, at.z);
 }
+
+// Game pins: the icons the overlay thread cut, made map sprites of the game through VISE's game UI table
+// (vise_core.dll), a few per tick on this script thread. Re-adding a slot's name with another picture
+// gives it a new version under the same hash; the same picture again takes its old version back.
+class PinIconMaker {
+public:
+    void tick(uint64_t ticks) {
+        if (g_bridge.takePinIconsAsked(m_asked, m_icons)) {
+            m_next = 0;
+            m_sprites.clear();
+            m_askedTick = ticks;
+        }
+        if (m_asked == 0 || m_next > m_icons.size()) return;
+        if (!m_ui.map_sprite_add && !m_gaveUp && ticks % 30 == 0) fetchTable();
+        if (!m_ui.map_sprite_add && !m_icons.empty()) {
+            if (!m_gaveUp && ticks - m_askedTick <= 600) return;
+            if (!m_gaveUp) vh::log("Game pins: VISE's game UI table is not available, pins without MapGenie icons");
+            m_gaveUp = true;  // no VISE here: the pins keep the game's icon
+            m_next = m_icons.size();
+        }
+        for (int made = 0; made < 8 && m_next < m_icons.size(); ++made) {
+            const auto& icon = m_icons[m_next++];
+            if (m_full) continue;
+            const std::string name = "lmt_pin_" + std::to_string(icon.slot);
+            vise_gameui_map_sprite_v1 sprite{};
+            sprite.size = sizeof(sprite);
+            sprite.name = name.c_str();
+            sprite.rgba = icon.rgba.data();
+            sprite.width = static_cast<uint32_t>(icon.width);
+            sprite.height = static_cast<uint32_t>(icon.height);
+            sprite.shape = VISE_GAMEUI_MAP_SPRITE_FRAME_NONE;
+            uint32_t hash = 0;
+            const vise_status_t status = m_ui.map_sprite_add(m_ui.ctx, &sprite, &hash);
+            if (status != VISE_OK || hash == 0) {
+                vh::log("Game pins: sprite %s refused (%d)", name.c_str(), static_cast<int>(status));
+                m_full = status == VISE_ERR_OUT_OF_MEMORY;
+                continue;
+            }
+            for (int id : icon.catIds) m_sprites[id] = hash;
+        }
+        if (m_next == m_icons.size()) finish();
+    }
+
+private:
+    void fetchTable() {
+        using GetGameUi = int(VISE_CALL*)(void*, uint32_t);
+        const HMODULE core = GetModuleHandleW(L"vise_core.dll");
+        const auto get = core ? reinterpret_cast<GetGameUi>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
+        vise_gameui_api_v1 ui{};
+        if (!get || !get(&ui, sizeof(ui)) || !ui.available ||
+            ui.size < offsetof(vise_gameui_api_v1, map_sprite_add) + sizeof(ui.map_sprite_add)) {
+            return;
+        }
+        m_ui = ui;
+        vh::log("Game pins: VISE game UI table found (%u bytes)", ui.size);
+    }
+    void finish() {
+        vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_next, m_icons.size(), m_sprites.size());
+        g_bridge.setPinIconsMade(m_asked, std::move(m_sprites));
+        m_sprites.clear();
+        m_next = m_icons.size() + 1;
+    }
+
+    vise_gameui_api_v1 m_ui{};
+    bool m_gaveUp = false;
+    bool m_full = false;
+    uint64_t m_asked = 0;
+    uint64_t m_askedTick = 0;
+    std::vector<lmap::SharedBridge::PinIcon> m_icons;
+    size_t m_next = 0;
+    std::unordered_map<int, uint32_t> m_sprites;
+};
+PinIconMaker g_pinIcons;
 
 uint32_t joaat(const std::string& text) {
     uint32_t h = 0;
@@ -974,6 +1049,7 @@ void scriptMain() {
         }
 
         // 6. Minimap blips
+        if (pedValidTicks > 120) g_pinIcons.tick(ticks);
         const uint32_t defaultStyle = joaat(g_overlay.config().minimapBlipStyle);
 
         // 6a. Research catalog
