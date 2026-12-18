@@ -1099,12 +1099,10 @@ void scriptMain() {
                     break;
                 }
                 if (target.mapOnly && hasModifier) {
-                    // AUTO_MODIFIER_MAP_ONLY hides a blip on the minimap; RADAR_EDGE_NEVER keeps far ones off its edge
+                    // BLIP_MODIFIER_PAUSE_MAP_ONLY (0xB170E8AF, in the game's modifier table) keeps a blip off the minimap
                     const int mapOnly = vh::invoke<int>(kBlipAddModifier, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                                        static_cast<uint64_t>(joaat("auto_modifier_map_only")));
-                    const int edgeNever = vh::invoke<int>(kBlipAddModifier, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
-                                                          static_cast<uint64_t>(joaat("blip_modifier_radar_edge_never")));
-                    if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d, radar edge never -> %d", mapOnly, edgeNever);
+                                                        static_cast<uint64_t>(joaat("blip_modifier_pause_map_only")));
+                    if (modifierLogs++ < 3) vh::log("Game pins: map-only modifier -> %d", mapOnly);
                 }
                 blips.push_back({handle, target.id, true});
             }

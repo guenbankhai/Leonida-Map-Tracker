@@ -187,7 +187,7 @@ vise.on_tick(function(_dt)
             continue
         end
         if sprite == nil then
-            local made, err = GameUI.map.sprite("lmt_pin_" .. tostring(cell), { image = "leonida_pins/" .. tostring(cell) .. ".png" })
+            local made, err = GameUI.map.sprite("lmt_pin_" .. tostring(cell), { image = "leonida_pins/" .. tostring(cell) .. ".png", frame = "none" })
             if made == nil then
                 vise.log("LMT_PINS fail " .. tostring(cell) .. " " .. tostring(err))
                 full = err == "out_of_memory"
