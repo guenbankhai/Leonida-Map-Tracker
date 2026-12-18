@@ -840,10 +840,10 @@ int main(int argc, char** argv) {
         for (const auto& c : mg.categories) before.push_back(c.enabled);
         mg.setAllCategories(true);
         st.data.gamersky.setAllCategories(true);
-        std::vector<lmap::MapDataStore::NearbyMarker> near;
-        st.data.nearestUncollected(lmap::MapSource::Both, 0.0, 0.0, 1.0e7, 100000, near, true, 1);
-        CHECK(near.size() == 1651);
-        for (const auto& n : near) CHECK(n.category && n.category->pinMode == 1);
+        std::vector<lmap::MapDataStore::NearbyMarker> inMode;
+        st.data.nearestUncollected(lmap::MapSource::Both, 0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
+        CHECK(inMode.size() == 1651);
+        for (const auto& n : inMode) CHECK(n.category && n.category->pinMode == 1);
 
         // A group of two modes: its switch moves only the categories of the shown mode, and is kept
         int robberies = -1;
