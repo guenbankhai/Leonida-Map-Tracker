@@ -4,7 +4,7 @@ name: Translations
 on:
   pull_request:
     paths:
-      - "native-overlay/src/ui_strings*"
+      - "native-overlay/src/**"
       - "native-overlay/tests/**"
       - "assets/data/lang/**"
       - "assets/data/markers.*.json"
@@ -16,7 +16,7 @@ on:
       - ".github/workflows/translations.yml"
   push:
     paths:
-      - "native-overlay/src/ui_strings*"
+      - "native-overlay/src/**"
       - "native-overlay/tests/**"
       - "assets/data/lang/**"
       - "assets/data/markers.*.json"

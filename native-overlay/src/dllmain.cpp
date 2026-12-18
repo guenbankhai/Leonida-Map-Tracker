@@ -629,10 +629,10 @@ void scriptMain() {
         vh::log("Game sync: scanning %zu stunts, meditation spots, robbery locations and activities through the game's stats",
                 statItems.size());
     }
-    // The 100% checklist, all its lines every five seconds: shown in the menu, nothing is ticked from it
     // A drop in overall completion also signals a save load to the collection sync.
     const bool progressOk = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_STAT_ID_GET_FLOAT);
     uint64_t progressResumeTick = 0;
+    size_t statCursor = 0;
     bool statBaselineDone = false;
     uint64_t statResumeTick = 0;
     size_t statLastLogged = static_cast<size_t>(-1);
