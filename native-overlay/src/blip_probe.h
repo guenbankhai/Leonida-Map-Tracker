@@ -1,12 +1,13 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 #include "map_data.h"
 
 namespace lmap {
 
-// Research (blip_probe=1): the game's own blips, read from its blip pool without any change.
+// The game's own blips, read from its pool for service pins and the research probe.
 // Layout of VISE 0.8.0 (core/src/game_ui.cpp, map_blip_handles_in_category) for build 1.0.2.1:
 // the pool global holds a pointer to a header {entries u64, stride u32, count u32, .., flags u64 at
 // +0x28, mask u32 at +0x30}; a slot lives when its flags carry the mask, bit 31 is clear, its handle
@@ -58,12 +59,13 @@ struct ProbeMatch {
 };
 
 // The data's marker nearest to (wx, wy) within maxDist metres
-inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double maxDist) {
+inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double maxDist, int categoryId = -1) {
     ProbeMatch best;
     std::vector<int> inRange;
     ds.queryWorldRect(wx - maxDist, wy - maxDist, wx + maxDist, wy + maxDist, inRange);
     for (int i : inRange) {
         const auto& m = ds.markers[static_cast<size_t>(i)];
+        if (categoryId >= 0 && m.catId != categoryId) continue;
         const double d = std::hypot(m.wx - wx, m.wy - wy);
         if (d <= maxDist && (best.marker < 0 || d < best.dist)) {
             best.marker = i;
@@ -71,6 +73,19 @@ inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double 
         }
     }
     return best;
+}
+
+// Each game blip can hide only its nearest marker in the sprite's category.
+inline const Marker* gameBlipDuplicate(const Dataset& ds, const ProbeBlip& blip,
+                                      const std::unordered_map<uint32_t, int>& categoriesBySprite) {
+    const auto category = categoriesBySprite.find(blip.sprite);
+    if (category == categoriesBySprite.end() || blip.sprite == 0 ||
+        !std::isfinite(blip.x) || !std::isfinite(blip.y) ||
+        (blip.x == 0.0f && blip.y == 0.0f) || std::abs(blip.x) == 50000.0f || std::abs(blip.y) == 50000.0f) {
+        return nullptr;
+    }
+    const ProbeMatch match = nearestMarker(ds, blip.x, blip.y, 15.0, category->second);
+    return match.marker >= 0 ? &ds.markers[static_cast<size_t>(match.marker)] : nullptr;
 }
 
 }  // namespace lmap

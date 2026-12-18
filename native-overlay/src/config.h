@@ -39,6 +39,7 @@ struct Config {
     bool sourceInIni       = false;  // "source" read from the .ini: the language does not choose it
     bool overlayEnabled    = true;
     bool gamePins          = true;   // markers shown as the game's own blips instead of drawn icons
+    static constexpr int kServicesPinMode = 0;
     static constexpr int kPinModes = 3;
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
     int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
@@ -55,7 +56,7 @@ struct Config {
     bool overlayCopy = false;  // picture copied to the window (as under Wine), to try that mode on Windows
     bool statProbe = false;  // research: read the statistics of data/stat_probe.txt once, results to stat_probe_results.txt
     bool minimapBlipCatalog = false;  // research: show the candidates of data/minimap_catalog.txt around the player once
-    bool blipProbe = false;  // research: read the game's own blips (style, sprite, place) a few times, results to blip_probe.txt
+    bool blipProbe = false;  // research: log the game's own blips after load and pause-map closes, results to blip_probe.txt
     float trackerX         = -1.0f;  // free position in DIPs after a mouse drag; negative = use trackerCorner
     float trackerY         = -1.0f;
     int trackerCorner      = 1;  // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right

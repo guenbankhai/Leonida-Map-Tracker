@@ -1,4 +1,6 @@
 #include "overlay_window.h"
+#include "blip_pool_win.h"
+#include "safe_file.h"
 #include "game_pin_icons.h"
 #include "game_build.h"
 #include "collect_notice.h"
@@ -483,6 +485,38 @@ void OverlayWindow::threadMain() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     m_state.data.loadAll(m_state.baseDir);
+    std::unordered_map<uint32_t, int> categoriesBySprite;
+    {
+        std::ifstream types(m_state.baseDir / "data" / "game_blip_types.txt");
+        uint32_t sprite = 0;
+        int category = 0;
+        while (types >> std::hex >> sprite >> std::dec >> category) {
+            const auto cat = m_state.data.mapgenie.catIdToIndex.find(category);
+            if (sprite != 0 && cat != m_state.data.mapgenie.catIdToIndex.end() &&
+                m_state.data.mapgenie.categories[cat->second].pinMode == Config::kServicesPinMode) {
+                categoriesBySprite.emplace(sprite, category);
+            }
+        }
+    }
+    const auto dupesPath = m_state.baseDir / "game_dupes.txt";
+    std::unordered_set<int64_t> gameDupes;
+    const auto loadGameDupes = [&]() {
+        std::string data;
+        if (readWholeFile(dupesPath, data) == FileRead::Locked) return false;
+        std::istringstream ids(data);
+        std::string line;
+        while (std::getline(ids, line)) {
+            std::istringstream field(line);
+            int64_t id = 0;
+            if (field >> id && id > 0) gameDupes.insert(id);
+        }
+        return true;
+    };
+    bool gameDupesLoaded = loadGameDupes();
+    bool gameDupesDirty = false;
+    if (!gameDupesLoaded) vh::log("Game pins: could not read game_dupes.txt");
+    double pauseProbeDueSec = 0.0;
+
     m_state.data.applyMarkerLanguage(m_state.baseDir / "data", m_state.cfg.uiLanguage);
     GameItemMap gameItems;
     const bool hasGameItems = gameItems.load(m_state.baseDir / "data" / "game_items.txt");
@@ -658,9 +692,29 @@ void OverlayWindow::threadMain() {
                         autoSync.valueMs(), m_mapCam.gameFrameSec() * 1000.0, frameGen ? "loaded" : "not loaded");
             }
         }
+        const bool wasMapOpen = m_state.nativeMap.active;
         m_mapCam.pollSynced(nowSec, m_state.syncDelayMs(), m_state.nativeMap);
         if (m_bridge) {
-            m_bridge->nativeMapOpen.store(m_state.nativeMap.active, std::memory_order_relaxed);
+            const bool mapOpen = m_state.nativeMap.active;
+            m_bridge->nativeMapOpen.store(mapOpen, std::memory_order_relaxed);
+            if (wasMapOpen && !mapOpen) m_bridge->nativeMapCloses.fetch_add(1, std::memory_order_relaxed);
+
+            if (m_state.cfg.blipProbe && m_bridge->gameBase && m_bridge->gameVersion == kKnownGameBuild && mapOpen) {
+                if (!wasMapOpen) pauseProbeDueSec = nowSec + 0.5;  // Give the pause map time to populate.
+                if (pauseProbeDueSec != 0.0 && nowSec >= pauseProbeDueSec) {
+                    pauseProbeDueSec = 0.0;
+                    BlipPoolHeader header;
+                    size_t alive = 0;
+                    uint32_t unreadable = 0;
+                    const auto result = readBlipPool(reinterpret_cast<uintptr_t>(m_bridge->gameBase) + kBlipPoolRva,
+                                                     &header, nullptr, kBlipPoolMaxCount, &alive, &unreadable);
+                    if (result == PoolRead::Ok) {
+                        vh::log("Blip probe: pause map open, %zu alive blips (%u slots unreadable)", alive, unreadable);
+                    } else {
+                        vh::log("Blip probe: pause map open, %s", blipPoolError(result));
+                    }
+                }
+            }
         }
 
         // Game progress sync: hashes found by the script thread's scan. 'p' items come without a
@@ -865,6 +919,32 @@ void OverlayWindow::threadMain() {
         // Game pins: every shown marker, made while playing (the game's scripts stand still while the pause
         // map is open), each kept off the minimap by a modifier
         const bool gamePins = m_state.cfg.gamePins;
+        if (m_bridge) {
+            m_bridge->scanServiceBlips.store(gamePins && m_state.cfg.pinMode == Config::kServicesPinMode,
+                                             std::memory_order_relaxed);
+            for (const auto& scan : m_bridge->takeServiceBlips()) {
+                const size_t beforeLoad = gameDupes.size();
+                if (!gameDupesLoaded) gameDupesLoaded = loadGameDupes();
+                const size_t beforeMatch = gameDupes.size();
+                for (const auto& blip : scan) {
+                    const Marker* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, categoriesBySprite);
+                    if (marker) gameDupes.insert(marker->id);
+                }
+                const size_t added = gameDupes.size() - beforeMatch;
+                if (added > 0) gameDupesDirty = true;
+                if (gameDupesDirty && gameDupesLoaded) {
+                    std::vector<int64_t> ids(gameDupes.begin(), gameDupes.end());
+                    std::sort(ids.begin(), ids.end());
+                    std::string data;
+                    for (int64_t id : ids) data += std::to_string(id) + "\r\n";
+                    gameDupesDirty = !writeWholeFile(dupesPath, data);
+                    if (gameDupesDirty) vh::log("Game pins: could not save game_dupes.txt");
+                }
+                vh::log("Game pins: %zu duplicates of the game hidden (%zu new)", gameDupes.size(), added);
+                if (gameDupes.size() > beforeLoad) minimapNextSec = 0.0;
+            }
+        }
+
         if (m_bridge && gamePins && pinIconMode != m_state.cfg.pinMode) {
             pinIconMode = m_state.cfg.pinMode;
             auto icons = pinAtlas.pixels.empty() ? std::vector<SharedBridge::PinIcon>{}
@@ -887,7 +967,7 @@ void OverlayWindow::threadMain() {
                                                 allPins ? static_cast<size_t>(std::max(0, m_bridge->blipCap.load()))
                                                         : static_cast<size_t>(m_state.cfg.minimapBlips),
                                                 minimapNear, allPins && !m_state.hidingCollected(),
-                                                gamePins ? m_state.cfg.pinMode : -1);
+                                                gamePins ? m_state.cfg.pinMode : -1, &gameDupes);
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
                 for (const auto& n : minimapNear) {

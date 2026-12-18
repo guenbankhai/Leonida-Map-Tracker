@@ -774,6 +774,40 @@ int main(int argc, char** argv) {
     }
 
     {
+        auto ds = std::make_unique<lmap::Dataset>();
+        const auto addPin = [&](int64_t id, int category, double wx) {
+            lmap::Marker pin;
+            pin.id = id;
+            pin.catId = category;
+            pin.wx = wx;
+            pin.wy = 100.0;
+            ds->markers.push_back(pin);
+        };
+        addPin(1, 10, 115.0);
+        addPin(2, 20, 100.0);
+        addPin(3, 10, 216.0);
+        addPin(4, 10, 310.0);
+        addPin(5, 10, 303.0);
+        ds->buildWorldGrid();
+        ds->loaded = true;
+
+        const std::unordered_map<uint32_t, int> types{{0x1234u, 10}};
+        const std::vector<lmap::ProbeBlip> gameBlips{
+            {1, 0, 0, 0x1234u, 100.0f, 100.0f, 25.0f},
+            {2, 0, 0, 0x1234u, 200.0f, 100.0f, 0.0f},
+            {3, 0, 0, 0x1234u, 300.0f, 100.0f, 0.0f},
+            {4, 0, 0, 0x5678u, 216.0f, 100.0f, 0.0f},
+        };
+        std::set<int64_t> hidden;
+        for (const auto& blip : gameBlips) {
+            const auto* marker = lmap::gameBlipDuplicate(*ds, blip, types);
+            if (marker) hidden.insert(marker->id);
+        }
+        CHECK(hidden.size() == 2 && hidden.count(1) == 1 && hidden.count(5) == 1);
+        std::printf("[PASS] Game pins: only the nearest same-category pin within 15 m of a known sprite is hidden\n");
+    }
+
+    {
         // The mouse over the map: Windows sends the wheel to the window under the cursor, so the
         // overlay must let it through to the game's window (another thread) while the menu is closed,
         // and keep it while the menu is open. Two small real windows, no input sent.

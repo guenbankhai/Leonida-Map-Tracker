@@ -1,5 +1,5 @@
 # Builds the mod and runs its tests on Windows, at every push and pull request that touches them.
-# The same commands as the local build; the built LeonidaNativeMap.asi is kept for a week.
+# The same commands as the local build; the built mod and its blip table are kept for a week.
 name: Build
 
 on:
@@ -45,9 +45,17 @@ jobs:
           leonida_native_verify.exe ..\assets || exit /b 1
           leonida_no_graphics_verify.exe ..\assets || exit /b 1
 
+      - name: Stage the game blip table
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/LeonidaMap/data
+          Copy-Item assets/data/game_blip_types.txt build/LeonidaMap/data/
+
       - name: Keep the built mod
         uses: actions/upload-artifact@v4
         with:
           name: LeonidaNativeMap-game-pins
-          path: build/LeonidaNativeMap.asi
+          path: |
+            build/LeonidaNativeMap.asi
+            build/LeonidaMap/data/game_blip_types.txt
           retention-days: 7

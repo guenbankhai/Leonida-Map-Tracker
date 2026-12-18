@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "blip_probe.h"
 #include "game_progress.h"
 #include "game_sync.h"
 
@@ -47,6 +48,7 @@ struct SharedBridge {
 
     std::atomic<bool> menuOpen{false};
     std::atomic<bool> nativeMapOpen{false};
+    std::atomic<uint64_t> nativeMapCloses{0};
     std::atomic<bool> typingText{false};  // a text field of the menu has the keyboard: no hotkeys
     std::atomic<bool> toggleMenuRequested{false};
     std::atomic<bool> toggleOverlayRequested{false};
@@ -71,6 +73,22 @@ struct SharedBridge {
         std::vector<std::pair<double, double>> trail;
     };
     std::vector<FoundAt> foundAt;
+
+    // The script thread reads game blips. The overlay matches them against its MapGenie data.
+    std::atomic<bool> scanServiceBlips{false};
+    std::mutex serviceBlipMtx;
+    std::vector<std::vector<ProbeBlip>> serviceBlipScans;
+
+    void pushServiceBlips(const std::vector<ProbeBlip>& blips) {
+        std::lock_guard<std::mutex> lk(serviceBlipMtx);
+        serviceBlipScans.push_back(blips);
+    }
+    std::vector<std::vector<ProbeBlip>> takeServiceBlips() {
+        std::lock_guard<std::mutex> lk(serviceBlipMtx);
+        std::vector<std::vector<ProbeBlip>> scans;
+        scans.swap(serviceBlipScans);
+        return scans;
+    }
 
     // Minimap blips: the overlay thread publishes the nearest uncollected
     // markers, the script thread keeps one game blip on each.
