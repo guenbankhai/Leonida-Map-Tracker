@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <functional>
+#include <span>
 #include "app_state.h"
 
 namespace lmap {
@@ -50,6 +51,8 @@ bool windowsCursorUsableNow();
 // cannot be followed, and the game's is off the centre, where a controller leaves it.
 bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float viewW, float viewH, float& x, float& y);
 
+MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy, float radiusOverride = 0.0f);
+
 class InputController {
 public:
     using ToggleMenuFn = std::function<void(bool open)>;
@@ -72,14 +75,12 @@ public:
     void onChar(OverlayAppState& st, wchar_t ch);
 
 private:
-    MarkerRef pickProjectedPinNear(const OverlayAppState& st, float sx, float sy, float radiusDip,
-                                   MarkerRef currentHover = {}) const;
     void executeButton(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, int btnId, int dir = 1);
     void activateMenuRow(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, int rowIdx, bool toggleGroupBox, int dir = 1);
     void saveNamedPreset(OverlayAppState& st);
     void nudgeSyncDelay(OverlayAppState& st, int steps);
     void performQuickCollect(OverlayAppState& st);
-    void performQuickTeleport(OverlayAppState& st, SharedBridge& bridge);
+    void performTeleport(OverlayAppState& st, SharedBridge& bridge, MarkerRef target);
     void captureKey(OverlayAppState& st, UINT vk);
     void endCapture(OverlayAppState& st);
 
