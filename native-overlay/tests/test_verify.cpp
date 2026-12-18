@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
     cfg.parseKeys();
+    CHECK(cfg.targetMarker);
     CHECK(cfg.menuKey == 'N');
     CHECK(cfg.overlayToggleKey == 'O');
     CHECK(cfg.quickCollectKey == 'C');
@@ -109,6 +110,7 @@ int main(int argc, char** argv) {
         CHECK(cfg.showTracker && cfg.trackerCorner == 1);
         lmap::Config tracker = cfg;
         tracker.showTracker = false;
+        tracker.targetMarker = false;
         tracker.trackerCorner = 3;
         CHECK(tracker.trackerX < 0.0f && tracker.trackerY < 0.0f);
         tracker.trackerX = 1830.5f;
@@ -116,6 +118,7 @@ int main(int argc, char** argv) {
         CHECK(tracker.save(tmpIni));
         lmap::Config savedTracker;
         CHECK(savedTracker.load(tmpIni));
+        CHECK(!savedTracker.targetMarker);
         CHECK(!savedTracker.showTracker && savedTracker.trackerCorner == 3);
         CHECK(savedTracker.trackerX == 1830.5f && savedTracker.trackerY == 212.0f);
     }
@@ -931,6 +934,40 @@ int main(int argc, char** argv) {
         }
         std::filesystem::remove(path);
         std::printf("[PASS] Game pins: hide and dim collected pins, collected_display INI round trip\n");
+    }
+
+    {
+        const auto folder = std::filesystem::temp_directory_path() / ("lmt_exact_" + std::to_string(GetCurrentProcessId()));
+        std::filesystem::create_directories(folder);
+        const auto json = folder / "mapgenie.json";
+        CHECK(lmap::writeWholeFile(json, R"({
+            "groups":[{"id":1,"name":"Loot","categories":[{"id":2,"name":"Safe"},{"id":3,"name":"Service"}]}],
+            "markers":[
+                {"id":1,"catId":2,"wx":2,"wy":3},
+                {"id":2,"catId":2,"wx":4,"wy":5},
+                {"id":3,"catId":2,"wx":6,"wy":7},
+                {"id":4,"catId":3,"wx":111,"wy":-200}
+            ]})"));
+        CHECK(lmap::writeWholeFile(folder / "exact_positions.txt",
+            "# x/y/z and x/y rows\nmg:1 110 -200 -8.5 raw_one\nmg:2 130 -200 raw_two\n"));
+        auto data = std::make_unique<lmap::MapDataStore>();
+        auto& ds = data->mapgenie;
+        const auto source = lmap::MapSource::MapGenie;
+        CHECK(ds.loadFromJson(json, source, data->progress));
+        CHECK(ds.markers.size() == 4);
+        CHECK(ds.markers[0].wx == 110 && ds.markers[0].wy == -200 && ds.markers[0].wz == -8.5);
+        CHECK(ds.markers[1].wx == 130 && ds.markers[1].wy == -200 && !ds.markers[1].wz);
+        CHECK(ds.markers[2].wx == 6 && ds.markers[2].wy == 7 && !ds.markers[2].positionOverridden);
+
+        ds.setAllCategories(true);
+        ds.categories[0].pinMode = 1;
+        ds.categories[1].pinMode = 0;
+        CHECK(data->pickWaypointTarget(source, 111, -200, 1).index == 0);
+        CHECK(data->pickWaypointTarget(source, 150, -200, 1).index == 1);
+        CHECK(!data->pickWaypointTarget(source, 150.1, -200, 1).valid());
+        ds.markers[0].collectedCached = true;
+        CHECK(!data->pickWaypointTarget(source, 111, -200, 1).valid());
+        std::filesystem::remove_all(folder);
     }
 
     // 4. Load Gamersky + MapGenie datasets

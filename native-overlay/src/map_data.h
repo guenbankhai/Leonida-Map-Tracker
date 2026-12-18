@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -68,6 +69,8 @@ struct Marker {
     double ty = 0.0;
     double wx = 0.0;       // calibrated game world coords
     double wy = 0.0;
+    std::optional<double> wz;
+    bool positionOverridden = false;
     // Mirror of ProgressStore::isCollected(progressKey), kept in sync at every
     // progress mutation (load, toggleCollected, markCollectedKeys,
     // recountCollected) so per-frame render paths never hash the key string.
@@ -197,11 +200,14 @@ public:
         const Category* category = nullptr;
         const CategoryGroup* group = nullptr;
         bool collected = false;
+        MarkerRef ref;
     };
     // pinMode >= 0: only the categories of that pin mode (game pins)
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
                             size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false,
                             int pinMode = -1, const std::unordered_set<int64_t>* gameDupes = nullptr) const;
+    MarkerRef pickWaypointTarget(MapSource activeSource, double wx, double wy, int pinMode,
+                                 const std::unordered_set<int64_t>* gameDupes = nullptr) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 

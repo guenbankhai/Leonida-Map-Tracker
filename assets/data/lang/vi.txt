@@ -15,6 +15,7 @@ pins.mode.services = Dịch vụ
 pins.pin_info = Thông tin pin
 pins.pin_info.full = Chi tiết
 pins.pin_info.simple = Đơn giản
+pins.target_marker = Đánh dấu đồ đang nhắm
 pins.collected_display = Đồ đã nhặt
 pins.collected_display.hide = Ẩn
 pins.collected_display.dim = Làm mờ

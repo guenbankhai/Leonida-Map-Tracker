@@ -440,7 +440,7 @@ void OverlayWindow::syncToGameWindow() {
     }
 
     bool needDraw = m_state.nativeMap.active || m_state.menuOpen ||
-                    m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0;
+                    m_state.cfg.showNearbyHud || m_state.targetMarkerScreen.visible || m_state.toastTimer > 0.0;
     // Without its graphics the window is not see-through but white, over the whole game (Proton, #8)
     bool shouldShow = ourProcActive && needDraw && graphicsReady();
     if (shouldShow != m_visible) {
@@ -647,6 +647,10 @@ void OverlayWindow::threadMain() {
         return m_state.nativeMap.active || m_state.menuOpen || m_state.cfg.showNearbyHud;
     };
     bool wasOverlayOpen = false;
+    double targetPickDue = 0.0;
+    TargetWaypoint lastTargetWaypoint;
+    int targetPinMode = -1;
+    MapSource targetSource = MapSource::MapGenie;
     AutoSyncDelay autoSync;
     bool frameGen = false;
     double frameGenCheckSec = 0.0;
@@ -858,6 +862,34 @@ void OverlayWindow::threadMain() {
         if (wasOverlayOpen && !overlayOpen()) m_state.toastTimer = 0.0;
         wasOverlayOpen = overlayOpen();
 
+        PlayerTelemetry tel = m_bridge ? m_bridge->readTelemetry() : PlayerTelemetry{};
+        if (m_bridge) {
+            const bool enabled = m_state.cfg.targetMarker && m_state.cfg.gamePins && m_state.cfg.overlayEnabled;
+            m_bridge->targetMarkerEnabled.store(enabled, std::memory_order_relaxed);
+            std::optional<TargetMarkerWorld> world;
+            auto& selected = m_state.waypointTarget;
+            if (!enabled || m_state.nativeMap.active || !tel.waypoint.active) {
+                selected = {};
+                targetPickDue = 0.0;
+            } else {
+                if (nowSec >= targetPickDue || lastTargetWaypoint != tel.waypoint ||
+                    targetPinMode != m_state.cfg.pinMode || targetSource != m_state.cfg.source) {
+                    lastTargetWaypoint = tel.waypoint;
+                    targetPinMode = m_state.cfg.pinMode;
+                    targetSource = m_state.cfg.source;
+                    targetPickDue = nowSec + 1.0;
+                    selected = m_state.data.pickWaypointTarget(targetSource, tel.waypoint.x, tel.waypoint.y,
+                                                               targetPinMode, &gameDupes);
+                }
+                const Marker* marker = m_state.data.getMarker(selected);
+                const Category* category = m_state.data.getCategory(selected);
+                if (marker && !marker->collectedCached && category && category->enabled) {
+                    world = TargetMarkerWorld{marker->wx, marker->wy, marker->wz, tel.waypoint};
+                }
+            }
+            const auto revision = m_bridge->setTargetMarker(world);
+            m_state.targetMarkerScreen = world && tel.targetMarker.revision == revision ? tel.targetMarker : TargetMarkerScreen{};
+        }
         syncToGameWindow();
 
         const float cameraViewportW = m_state.nativeMap.vpW;
@@ -882,7 +914,6 @@ void OverlayWindow::threadMain() {
                     windowsCursorUsableNow() ? "can be followed" : "is hidden or held");
         }
 
-        PlayerTelemetry tel = m_bridge ? m_bridge->readTelemetry() : PlayerTelemetry{};
         if (probeOut.is_open() && probeLines < 3000 && nowSec >= probeNextSec) {
             probeNextSec = nowSec + 0.2;
             if (m_state.nativeMap.active && m_mapCam.readObjects(probeCam.data(), probeMgr.data(), kProbeBytes)) {
@@ -1127,8 +1158,15 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             break;
         case WM_LBUTTONDOWN:
             if (m_state.menuOpen && m_bridge) {
-                m_input.onLButtonDown(m_state, *m_bridge, m_bridge->readTelemetry(),
-                                      pxToDip(GET_X_LPARAM(lParam)), pxToDip(GET_Y_LPARAM(lParam)));
+                const float x = pxToDip(GET_X_LPARAM(lParam)), y = pxToDip(GET_Y_LPARAM(lParam));
+                const auto& setting = m_state.targetMarkerSetting;
+                if (m_state.cfg.gamePins && !m_state.setupOpen &&
+                    x >= setting.left && x < setting.right && y >= setting.top && y < setting.bottom) {
+                    m_state.cfg.targetMarker = !m_state.cfg.targetMarker;
+                    m_state.saveConfig();
+                    return 0;
+                }
+                m_input.onLButtonDown(m_state, *m_bridge, m_bridge->readTelemetry(), x, y);
                 if (m_input.draggingTracker()) SetCapture(hwnd);
                 return 0;
             }

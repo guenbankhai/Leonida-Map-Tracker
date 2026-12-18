@@ -56,6 +56,10 @@ def norm(text):
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
+def card_variant(text):
+    return (norm(text).split() or ["standard"])[-1]
+
+
 def build_matches(table, found, mapgenie):
     categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
     names = collections.defaultdict(list)
@@ -103,7 +107,7 @@ def build_matches(table, found, mapgenie):
             key = norm(person)
             candidates = cards.get(key) or cards.get(CARD_ALIASES.get(key, ""), [])
             wanted = norm(variant) if variant else "standard"
-            hits = [m for v, m in candidates if (norm(v).split() or ["standard"])[-1] == wanted]
+            hits = [m for v, m in candidates if card_variant(v) == wanted]
             if not hits and not variant and len(candidates) == 1:
                 hits = [candidates[0][1]]
             marker = hits[0] if len(hits) == 1 else None

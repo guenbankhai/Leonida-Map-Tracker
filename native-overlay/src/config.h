@@ -47,6 +47,7 @@ struct Config {
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
     int pinMode            = 1;      // game pins: the one mode shown (data/pin_modes.txt)
     PinInfo pinInfo        = PinInfo::Simple;
+    bool targetMarker = true;
     CollectedDisplay collectedDisplay = CollectedDisplay::Hide;  // game pins
     bool showDetailOnHover = true;
     bool hideCollected     = false;

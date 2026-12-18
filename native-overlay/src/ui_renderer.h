@@ -38,6 +38,7 @@ private:
     void drawPinText(ID2D1DeviceContext* dc, std::wstring_view text, const D2D1_RECT_F& rect,
                      IDWriteTextFormat* font, float tracking, D2D1_COLOR_F color,
                      DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING);
+    void renderTargetMarker(ID2D1DeviceContext* dc, const OverlayAppState& st, IconAtlasManager& icons);
     void drawPinHighlight(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect);
     void drawPinSwitch(ID2D1DeviceContext* dc, float right, float mid, bool on);
     void renderMenuList(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,

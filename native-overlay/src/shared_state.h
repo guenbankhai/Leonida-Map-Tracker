@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -15,6 +16,27 @@
 
 namespace lmap {
 
+struct TargetWaypoint {
+    double x = 0.0, y = 0.0;
+    bool active = false;
+    bool operator==(const TargetWaypoint&) const = default;
+};
+
+struct TargetMarkerWorld {
+    double x = 0.0, y = 0.0;
+    std::optional<double> z;
+    TargetWaypoint waypoint;
+    bool operator==(const TargetMarkerWorld&) const = default;
+};
+
+struct TargetMarkerScreen {
+    uint64_t revision = 0;
+    float x = 0.0f, y = 0.0f;
+    float distance = 0.0f;
+    bool visible = false;
+    bool operator==(const TargetMarkerScreen&) const = default;
+};
+
 struct PlayerTelemetry {
     bool valid = false;
     double wx = 0.0;
@@ -26,6 +48,8 @@ struct PlayerTelemetry {
     bool inVehicle = false;
     bool screenFadedOut = false;
     uint64_t tickCount = 0;
+    TargetWaypoint waypoint;
+    TargetMarkerScreen targetMarker;
 };
 
 struct TeleportRequest {
@@ -45,6 +69,26 @@ struct SharedBridge {
 
     std::mutex telemetryMtx;
     PlayerTelemetry telemetry;
+
+    std::atomic<bool> targetMarkerEnabled{false};
+    std::mutex targetMarkerMtx;
+    std::optional<TargetMarkerWorld> targetMarker;
+    uint64_t targetMarkerRevision = 0;
+
+    uint64_t setTargetMarker(std::optional<TargetMarkerWorld> marker) {
+        std::lock_guard<std::mutex> lock(targetMarkerMtx);
+        if (targetMarker != marker) {
+            targetMarker = marker;
+            ++targetMarkerRevision;
+        }
+        return targetMarkerRevision;
+    }
+
+    std::optional<TargetMarkerWorld> readTargetMarker(uint64_t& revision) {
+        std::lock_guard<std::mutex> lock(targetMarkerMtx);
+        revision = targetMarkerRevision;
+        return targetMarker;
+    }
 
     std::mutex tpMtx;
     TeleportRequest tpReq;
@@ -229,6 +273,12 @@ struct SharedBridge {
     void updateTelemetry(const PlayerTelemetry& t) {
         std::lock_guard<std::mutex> lk(telemetryMtx);
         telemetry = t;
+    }
+
+    void clearTargetTelemetry() {
+        std::lock_guard<std::mutex> lock(telemetryMtx);
+        telemetry.waypoint = {};
+        telemetry.targetMarker = {};
     }
 
     PlayerTelemetry readTelemetry() {

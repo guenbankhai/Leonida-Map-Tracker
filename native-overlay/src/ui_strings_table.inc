@@ -164,6 +164,7 @@ const UiStringDef kUiStrings[] = {
     {"pins.pin_info", L"Pin information"},
     {"pins.pin_info.full", L"Full"},
     {"pins.pin_info.simple", L"Simple"},
+    {"pins.target_marker", L"Target item marker"},
     {"pins.collected_display", L"Collected items"},
     {"pins.collected_display.hide", L"Hide"},
     {"pins.collected_display.dim", L"Dim"},

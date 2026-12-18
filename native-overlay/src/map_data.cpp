@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <locale>
 #include <sstream>
 
 namespace lmap {
@@ -54,11 +55,41 @@ bool containsAny(const std::string& hay, std::initializer_list<const char*> need
     }
     return false;
 }
+struct PositionOverride {
+    double x = 0.0, y = 0.0;
+    std::optional<double> z;
+};
+
+std::unordered_map<std::string, PositionOverride> loadExactPositions(const std::filesystem::path& path) {
+    std::unordered_map<std::string, PositionOverride> positions;
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line); ) {
+        std::istringstream words(line);
+        words.imbue(std::locale::classic());
+        std::string key, heightOrSource, source;
+        PositionOverride point;
+        if (!(words >> key >> point.x >> point.y >> heightOrSource) || !key.starts_with("mg:") ||
+            !std::isfinite(point.x) || !std::isfinite(point.y)) continue;
+        if (words >> source) {
+            std::istringstream height(heightOrSource);
+            height.imbue(std::locale::classic());
+            double z = 0.0;
+            std::string extra;
+            if (!(height >> z) || !height.eof() || !std::isfinite(z) || (words >> extra)) continue;
+            point.z = z;
+        }
+        positions.emplace(std::move(key), point);
+    }
+    return positions;
+}
 }  // namespace
 
 bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, const ProgressStore& progress) {
     source = src;
     loaded = false;
+    const auto exact = src == MapSource::MapGenie
+        ? loadExactPositions(path.parent_path() / "exact_positions.txt")
+        : std::unordered_map<std::string, PositionOverride>{};
     groups.clear();
     categories.clear();
     catIdToIndex.clear();
@@ -154,6 +185,12 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             m.ty = jm.getNumber("ty");
             m.wx = jm.getNumber("wx");
             m.wy = jm.getNumber("wy");
+            if (const auto it = exact.find(m.progressKey); it != exact.end()) {
+                m.wx = it->second.x;
+                m.wy = it->second.y;
+                m.wz = it->second.z;
+                m.positionOverridden = true;
+            }
 
             int mIdx = static_cast<int>(markers.size());
             int gx = std::clamp(static_cast<int>(m.tx * kGridN), 0, kGridN - 1);
@@ -746,7 +783,7 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
             const Category& cat = ds->categories[m.catIndex];
             const CategoryGroup* group = cat.groupIndex >= 0 && cat.groupIndex < static_cast<int>(ds->groups.size())
                 ? &ds->groups[cat.groupIndex] : nullptr;
-            out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group, m.collectedCached});
+            out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group, m.collectedCached, {ds->source, idx}});
         }
     }
     const auto nearer = [](const NearbyMarker& a, const NearbyMarker& b) {
@@ -757,6 +794,14 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
         out.resize(maxCount);
     }
     std::sort(out.begin(), out.end(), nearer);
+}
+
+MarkerRef MapDataStore::pickWaypointTarget(MapSource activeSource, double wx, double wy, int pinMode,
+                                              const std::unordered_set<int64_t>* gameDupes) const {
+    std::vector<NearbyMarker> matches;
+    // Include dimmed pins in the search so a waypoint on one cannot select an adjacent item.
+    nearestUncollected(activeSource, wx, wy, 20.0, 1, matches, true, pinMode, gameDupes);
+    return matches.empty() || matches.front().collected ? MarkerRef{} : matches.front().ref;
 }
 
 int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk) {
