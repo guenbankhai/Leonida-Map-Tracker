@@ -132,6 +132,7 @@ struct ProjectedPin {
     float sx = 0.0f;
     float sy = 0.0f;
     bool collected = false;
+    float hitRadius = 0.0f;
 };
 
 struct OverlayAppState {

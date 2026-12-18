@@ -301,6 +301,8 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
     float baseR = std::clamp(7.5f + std::log2(std::max(1.0f, pxPer100m)) * 1.15f, 7.5f, 13.5f) * st.cfg.iconScale;
     // The view is in units of the interface's size: the pins keep their own size whatever it is
     baseR /= std::max(0.5f, st.cfg.uiScale);
+    constexpr float kGamePinHitRadius = 20.0f;  // native blips use the game's size, independent of iconScale
+    const float hitRadius = st.cfg.gamePins ? kGamePinHitRadius : baseR;
     float alpha = st.cfg.overlayOpacity * (st.nativeMap.inInterior ? 0.35f : 1.0f);
 
     // Safe margin so icons don't overlap the game's very top/bottom edge HUD bars unnecessarily
@@ -350,7 +352,7 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
             if (sx < -margin || sx > st.viewW + margin || sy < -margin || sy > st.viewH + margin) continue;
 
             MarkerRef ref{ds.source, i};
-            st.visiblePins.push_back({ref, sx, sy, coll});
+            st.visiblePins.push_back({ref, sx, sy, coll, hitRadius});
             if (st.cfg.gamePins) continue;  // the game draws them as its own blips
 
             if (ref == st.hoveredMarker || ref == st.pinnedMarker) continue;  // draw highlighted on top later

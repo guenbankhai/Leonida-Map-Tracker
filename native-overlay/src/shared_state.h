@@ -6,10 +6,12 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include "blip_probe.h"
 #include "game_progress.h"
 #include "game_sync.h"
+#include "teleport_plan.h"
 
 namespace lmap {
 
@@ -46,6 +48,7 @@ struct SharedBridge {
 
     std::mutex tpMtx;
     TeleportRequest tpReq;
+    TeleportGate tpGate;  // guarded by tpMtx, including while the script is landing
 
     std::atomic<bool> menuOpen{false};
     std::atomic<bool> nativeMapOpen{false};
@@ -54,7 +57,7 @@ struct SharedBridge {
     std::atomic<bool> toggleMenuRequested{false};
     std::atomic<bool> toggleOverlayRequested{false};
     std::atomic<bool> quickCollectRequested{false};
-    std::atomic<bool> quickTeleportRequested{false};
+    std::atomic<UINT> quickTeleportRequested{0};
     std::atomic<bool> quickSourceRequested{false};
     std::atomic<int>  syncDelayNudge{0};  // +/- steps from '[' and ']' hotkeys
     std::atomic<bool> shutdownRequested{false};
@@ -233,10 +236,11 @@ struct SharedBridge {
         return telemetry;
     }
 
-    void requestTeleport(double wx, double wy, const std::string& label,
+    bool requestTeleport(double wx, double wy, const std::string& label,
                          const std::string& notReadyText, const std::string& failedText,
                          const std::string& doneFormat) {
         std::lock_guard<std::mutex> lk(tpMtx);
+        if (!tpGate.accept(GetTickCount64())) return false;
         tpReq.pending = true;
         tpReq.wx = wx;
         tpReq.wy = wy;
@@ -244,12 +248,18 @@ struct SharedBridge {
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;
         tpReq.doneFormat = doneFormat;
+        return true;
+    }
+
+    void finishTeleport() {
+        std::lock_guard<std::mutex> lk(tpMtx);
+        tpGate.finish(GetTickCount64());
     }
 
     bool takeTeleport(TeleportRequest& out) {
         std::lock_guard<std::mutex> lk(tpMtx);
         if (!tpReq.pending) return false;
-        out = tpReq;
+        out = std::move(tpReq);
         tpReq.pending = false;
         return true;
     }

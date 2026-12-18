@@ -51,24 +51,19 @@ bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float 
     return true;
 }
 
-MarkerRef InputController::pickProjectedPinNear(const OverlayAppState& st, float sx, float sy, float radiusDip,
-                                               MarkerRef currentHover) const {
+MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy, float radiusOverride) {
     MarkerRef best{};
-    float bestD2 = radiusDip * radiusDip;
-    const float releaseRadius = radiusDip + 4.0f;
-    float hoverD2 = releaseRadius * releaseRadius;
-    for (const auto& pin : st.visiblePins) {
-        float dx = pin.sx - sx;
-        float dy = pin.sy - sy;
-        float d2 = dx * dx + dy * dy;
-        if (pin.ref == currentHover && d2 < hoverD2) hoverD2 = d2;
-        if (d2 < bestD2) {
+    float bestD2 = 0.0f;
+    for (const auto& pin : pins) {
+        const float radius = radiusOverride > 0.0f ? radiusOverride : pin.hitRadius;
+        const float dx = pin.sx - sx;
+        const float dy = pin.sy - sy;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= radius * radius && (!best.valid() || d2 < bestD2)) {
             bestD2 = d2;
             best = pin.ref;
         }
     }
-    if (hoverD2 < releaseRadius * releaseRadius &&
-        (!best.valid() || std::sqrt(hoverD2) <= std::sqrt(bestD2) + 3.0f)) return currentHover;
     return best;
 }
 
@@ -96,8 +91,7 @@ void InputController::performQuickCollect(OverlayAppState& st) {
     vh::notify(MapDataStore::wideToUtf8(msg));
 }
 
-void InputController::performQuickTeleport(OverlayAppState& st, SharedBridge& bridge) {
-    MarkerRef target = st.activeDetailMarker();
+void InputController::performTeleport(OverlayAppState& st, SharedBridge& bridge, MarkerRef target) {
     if (!target.valid()) return;
     if (st.unsupportedGame) {  // the ground and collision functions were only checked on the known build
         st.showToast(tr(st, "game.unsupported"), 4.0);
@@ -107,10 +101,10 @@ void InputController::performQuickTeleport(OverlayAppState& st, SharedBridge& br
         double wx = 0.0, wy = 0.0;
         st.markerWorldPos(*m, wx, wy);
         const auto& title = m->displayTitle();
-        bridge.requestTeleport(wx, wy, MapDataStore::wideToUtf8(title),
-                               MapDataStore::wideToUtf8(tr(st, "teleport.not_ready")),
-                               MapDataStore::wideToUtf8(tr(st, "teleport.failed")),
-                               MapDataStore::wideToUtf8(tr(st, "teleport.done")));
+        if (!bridge.requestTeleport(wx, wy, MapDataStore::wideToUtf8(title),
+                                    MapDataStore::wideToUtf8(tr(st, "teleport.not_ready")),
+                                    MapDataStore::wideToUtf8(tr(st, "teleport.failed")),
+                                    MapDataStore::wideToUtf8(tr(st, "teleport.done")))) return;
         st.showToast(std::wstring(tr(st, "input.teleporting_to")) + title, 2.5);
         if (st.menuOpen && m_onToggleMenu) m_onToggleMenu(false);
     }
@@ -330,7 +324,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             performQuickCollect(st);
             break;
         case BTN_DETAIL_TELEPORT:
-            performQuickTeleport(st, bridge);
+            performTeleport(st, bridge, st.activeDetailMarker());
             break;
         case BTN_DETAIL_UNPIN:
             st.pinnedMarker = {};
@@ -574,10 +568,6 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         m_waysCollect.take(KeyWays::ViceHook, st.animTime)) {
         performQuickCollect(st);
     }
-    if (bridge.quickTeleportRequested.exchange(false) && st.nativeMap.active && !st.menuOpen &&
-        m_waysTeleport.take(KeyWays::ViceHook, st.animTime)) {
-        performQuickTeleport(st, bridge);
-    }
     if (bridge.quickSourceRequested.exchange(false) && st.nativeMap.active && !st.menuOpen) {
         int next = (static_cast<int>(st.cfg.source) + 1) % 3;
         executeButton(st, bridge, tel, BTN_SRC_GAMERSKY + next);
@@ -590,12 +580,16 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
     DWORD fgPid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &fgPid);
     bool ourProcFg = (fgPid == GetCurrentProcessId());
+    const UINT requestedTeleportKey = bridge.quickTeleportRequested.exchange(0);
+    const UINT teleportKey = st.cfg.quickTeleportKey;
+    const bool teleportKeyDown = teleportKey != 0 && (GetAsyncKeyState(static_cast<int>(teleportKey)) & 0x8000) != 0;
+    const bool ownTeleportPress = m_prevTeleportKey.pressed(teleportKeyDown);
 
     // The menu closed mid-drag (key press, focus loss): keep where the panel was dropped.
     if (m_dragTracker && !st.menuOpen) onLButtonUp(st);
 
     // 2. Track live OS mouse hover over the game's native world map EVEN WHILE CLICK-THROUGH!
-    if (ourProcFg && st.nativeMap.active && st.cfg.overlayEnabled && !st.menuOpen && gameHwnd) {
+    if (ourProcFg && st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut && !st.menuOpen && gameHwnd) {
         POINT screen{};
         const bool haveMouse = GetCursorPos(&screen) != FALSE;
         const bool mouseMoved = haveMouse && m_haveSelectorRef &&
@@ -609,7 +603,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         m_lastTargetY = st.nativeMap.targetY;
         m_haveSelectorRef = haveMouse;
 
-        float pickRadius = 20.0f;
+        bool cursorValid = true;
         float sx = 0.0f, sy = 0.0f;
         if (steeredMapCursor(st.nativeMap, windowsCursorUsableNow(), st.viewW, st.viewH, sx, sy)) {
             m_padSelector = false;
@@ -624,20 +618,29 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             st.nativeMap.projectWorldToDip(st.nativeMap.targetX, st.nativeMap.targetY, st.viewW, st.viewH, sx, sy)) {
             st.mouseX = sx;
             st.mouseY = sy;
-            pickRadius = 26.0f;  // the game's selector ring is wider than the mouse tip
         } else {
             POINT pt = screen;
-            if (haveMouse && ScreenToClient(gameHwnd, &pt)) {
+            cursorValid = haveMouse && ScreenToClient(gameHwnd, &pt);
+            if (cursorValid) {
                 st.mouseX = static_cast<float>(pt.x) * (96.0f / dpi);
                 st.mouseY = static_cast<float>(pt.y) * (96.0f / dpi);
             }
         }
-        MarkerRef picked = pickProjectedPinNear(st, st.mouseX, st.mouseY, pickRadius, st.hoveredMarker);
+        const bool overMap = cursorValid && st.mouseX >= 0.0f && st.mouseX < st.viewW &&
+                             st.mouseY >= 0.0f && st.mouseY < st.viewH;
+        MarkerRef picked = overMap ? pickProjectedPin(st.visiblePins, st.mouseX, st.mouseY) : MarkerRef{};
+        const Marker* marker = st.cfg.gamePins ? st.data.getMarker(picked) : nullptr;
+        if (marker && !st.liveGamePinIds.contains(marker->id)) picked = {};
         if (picked != st.hoveredMarker) {
             st.hoveredMarker = picked;
             st.detailScroll = 0.0f;
         }
-    } else if (!st.nativeMap.active || (st.cfg.gamePins && !ourProcFg)) {
+        const bool hookPress = teleportKey != 0 && teleportKey == requestedTeleportKey &&
+                               m_waysTeleport.take(KeyWays::ViceHook, st.animTime);
+        if (hookPress || (ownTeleportPress && m_waysTeleport.take(KeyWays::Own, st.animTime))) {
+            performTeleport(st, bridge, st.hoveredMarker);
+        }
+    } else if (!st.nativeMap.active || !st.cfg.overlayEnabled || tel.screenFadedOut || !ourProcFg) {
         st.hoveredMarker = {};
         m_padSelector = false;
         m_haveSelectorRef = false;
@@ -657,9 +660,6 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         if (st.nativeMap.active && keyEdge(st.cfg.quickCollectKey, m_prevCollectKey) && m_waysCollect.take(KeyWays::Own, st.animTime)) {
             performQuickCollect(st);
         }
-        if (st.nativeMap.active && keyEdge(st.cfg.quickTeleportKey, m_prevTeleportKey) && m_waysTeleport.take(KeyWays::Own, st.animTime)) {
-            performQuickTeleport(st, bridge);
-        }
         if (st.nativeMap.active && keyEdge(VK_OEM_4, m_prevSyncMinusKey) && m_waysSync.take(KeyWays::Own, st.animTime)) {
             nudgeSyncDelay(st, -1);
         }
@@ -667,7 +667,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             nudgeSyncDelay(st, +1);
         }
     } else {
-        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey,
+        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey,
                               &m_prevSyncMinusKey, &m_prevSyncPlusKey}) key->ignoreHeld();
     }
 }
@@ -717,7 +717,7 @@ void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
 
     if (st.nativeMap.active && !ptInRect(st.menuRect, x, y) &&
         !(st.activeDetailMarker().valid() && ptInRect(st.detailRect, x, y))) {
-        MarkerRef picked = pickProjectedPinNear(st, x, y, 20.0f, st.hoveredMarker);
+        MarkerRef picked = pickProjectedPin(st.visiblePins, x, y);
         if (picked != st.hoveredMarker) {
             st.hoveredMarker = picked;
             st.detailScroll = 0.0f;
@@ -772,7 +772,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
     }
 
     if (st.nativeMap.active) {
-        MarkerRef picked = pickProjectedPinNear(st, x, y, 22.0f);
+        MarkerRef picked = pickProjectedPin(st.visiblePins, x, y, 22.0f);
         if (picked.valid()) {
             st.pinnedMarker = picked;
             st.detailScroll = 0.0f;
@@ -899,7 +899,13 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const
     } else if (is(KeyAction::Collect)) {
         if (st.activeDetailMarker().valid()) performQuickCollect(st);
     } else if (is(KeyAction::Teleport)) {
-        if (st.activeDetailMarker().valid()) performQuickTeleport(st, bridge);
+        if (st.nativeMap.active && st.cfg.overlayEnabled && !tel.screenFadedOut &&
+            !ptInRect(st.menuRect, st.mouseX, st.mouseY) &&
+            !(st.activeDetailMarker().valid() && ptInRect(st.detailRect, st.mouseX, st.mouseY))) {
+            const auto target = pickProjectedPin(st.visiblePins, st.mouseX, st.mouseY);
+            const Marker* marker = st.cfg.gamePins ? st.data.getMarker(target) : nullptr;
+            if (!marker || st.liveGamePinIds.contains(marker->id)) performTeleport(st, bridge, target);
+        }
     } else if (vk == 'H') {
         executeButton(st, bridge, tel, BTN_HIDE_COLLECTED);
     }

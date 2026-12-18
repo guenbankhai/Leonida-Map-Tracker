@@ -56,7 +56,7 @@ void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExte
         if (cfg.quickCollectKey != 0 && key == cfg.quickCollectKey) {
             g_bridge.quickCollectRequested.store(true, std::memory_order_release);
         } else if (cfg.quickTeleportKey != 0 && key == cfg.quickTeleportKey) {
-            g_bridge.quickTeleportRequested.store(true, std::memory_order_release);
+            g_bridge.quickTeleportRequested.store(key, std::memory_order_release);
         } else if (cfg.quickSourceKey != 0 && key == cfg.quickSourceKey) {
             g_bridge.quickSourceRequested.store(true, std::memory_order_release);
         } else if (key == VK_OEM_4) {
@@ -76,21 +76,25 @@ struct ActiveTeleport {
     lmap::TeleportRequest req{};
     lmap::TeleportWait wait;
     vh::Entity target{};
-    vh::Vector3 origin{};  // before the first teleport, kept when another one replaces it on the way
+    vh::Vector3 origin{};
     vh::Vector3 hold{};
     bool hasVelocity = false;
     bool hasWater = false;
     bool groundWorks = false;    // the ground function answered where the player stood
-    uint64_t watchUntilMs = 0;   // landed on water alone: the ground is looked for a little longer
+    lmap::TeleportFloor floor{};
+    uint64_t watchNextMs = 0;
+    uint64_t watchUntilMs = 0;
 
     bool active() const { return phase != Phase::None; }
 };
 
 constexpr float kTeleportHoldZ = 150.0f;  // clears the roofs; from much higher the ground does not load
 
-void holdAt(const ActiveTeleport& tp, const vh::Vector3& pos) {
+constexpr uint64_t kWaterCheckIntervalMs = 1500;
+constexpr uint64_t kWaterCheckTimeoutMs = 5000;
+
+void moveTeleportTarget(const ActiveTeleport& tp, const vh::Vector3& pos) {
     using namespace vh::natives;
-    requestCollisionAtCoord(pos);
     setEntityCoordsNoOffset(tp.target, pos, FALSE, FALSE, FALSE, 0.0f);
     if (tp.hasVelocity) vh::invoke<void>(vh::natives::ID_SET_ENTITY_VELOCITY, tp.target, vh::Vector3{});
 }
@@ -143,21 +147,17 @@ void startTeleport(ActiveTeleport& tp, const lmap::TeleportRequest& req) {
         }
     }
 
-    const vh::Vector3 origin = tp.active() ? tp.origin : getEntityCoords(target, FALSE);
+    const vh::Vector3 origin = getEntityCoords(target, FALSE);
     if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z)) {
         vh::notify(req.notReadyText.c_str());
         return;
     }
     // Asked where the player stands, which is loaded. No answer there and no water either: the function is
     // out of order, and water alone at the destination would prove nothing. At sea the last answer holds.
-    bool groundWorks = tp.groundWorks;
-    if (!tp.active()) {
-        const lmap::TeleportFloor here = probeFloor(origin, vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES));
-        const bool atSea = here.hasWater && std::fabs(origin.z - here.waterZ) < 3.0f;
-        if (here.hasGround) groundWorks = true;
-        else if (!atSea) groundWorks = false;
-    }
-    if (tp.active()) releaseTeleport(tp);
+    const bool hasWater = vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES);
+    const lmap::TeleportFloor here = probeFloor(origin, hasWater);
+    const bool atSea = here.hasWater && std::fabs(origin.z - here.waterZ) < 3.0f;
+    const bool groundWorks = here.hasGround || (atSea && tp.groundWorks);
 
     tp = ActiveTeleport{};
     tp.groundWorks = groundWorks;
@@ -167,10 +167,11 @@ void startTeleport(ActiveTeleport& tp, const lmap::TeleportRequest& req) {
     tp.origin = origin;
     tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy), kTeleportHoldZ, 0.0f};
     tp.hasVelocity = vh::nativeAvailable(ID_SET_ENTITY_VELOCITY);
-    tp.hasWater = vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES);
+    tp.hasWater = hasWater;
     tp.wait.start(GetTickCount64());
     freezeEntityPosition(target, TRUE);
-    holdAt(tp, tp.hold);
+    requestCollisionAtCoord(tp.hold);
+    moveTeleportTarget(tp, tp.hold);
 }
 
 void tickTeleport(ActiveTeleport& tp) {
@@ -181,10 +182,8 @@ void tickTeleport(ActiveTeleport& tp) {
     }
 
     const bool going = tp.phase == ActiveTeleport::Phase::Going;
-    holdAt(tp, going ? tp.hold : tp.origin);
     const uint64_t nowMs = GetTickCount64();
-    const auto action = tp.wait.tick(nowMs, g_bridge.nativeMapOpen.load(std::memory_order_relaxed),
-                                     hasCollisionLoadedAroundEntity(tp.target) != FALSE);
+    const auto action = tp.wait.tick(nowMs, hasCollisionLoadedAroundEntity(tp.target) != FALSE);
     if (action == lmap::TeleportWait::Action::Wait) return;
 
     if (!going) {  // back at the start: its ground is there again, or will not come
@@ -193,21 +192,32 @@ void tickTeleport(ActiveTeleport& tp) {
         return;
     }
 
-    const bool giveUp = action == lmap::TeleportWait::Action::GiveUp;
-    const lmap::TeleportFloor floor = probeFloor(tp.hold, tp.hasWater);
+    const bool finalProbe = action == lmap::TeleportWait::Action::FinalProbe;
+    const lmap::TeleportFloor sample = probeFloor(tp.hold, tp.hasWater);
+    auto& floor = tp.floor;
+    if (sample.hasGround) {
+        floor.hasGround = true;
+        floor.groundZ = sample.groundZ;
+    }
+    if (sample.hasWater) {
+        floor.hasWater = true;
+        floor.waterZ = sample.waterZ;
+    }
     float finalZ = 0.0f;
-    const bool arrived = lmap::teleportArrivalZ(
-        floor, tp.groundWorks && (giveUp || tp.wait.waterAlone(nowMs)), finalZ);
-    if (!arrived && !giveUp) return;
+    const bool arrived = lmap::teleportArrivalZ(floor, tp.groundWorks && finalProbe, finalZ);
+    if (!arrived && !finalProbe) return;
     vh::log("Teleport to (%.0f, %.0f): %s after %llu ms, collision %d ticks, ground %s %.1f, water %s %.1f, ground function %s",
             tp.hold.x, tp.hold.y, arrived ? "arrived" : "given up",
             static_cast<unsigned long long>(tp.wait.elapsedMs(nowMs)), tp.wait.loadedTicks(),
             floor.hasGround ? "yes" : "no", floor.groundZ, floor.hasWater ? "yes" : "no", floor.waterZ,
             tp.groundWorks ? "ok" : "silent");
     if (arrived) {
-        holdAt(tp, vh::Vector3{tp.hold.x, tp.hold.y, finalZ, 0.0f});
+        moveTeleportTarget(tp, vh::Vector3{tp.hold.x, tp.hold.y, finalZ, 0.0f});
         releaseTeleport(tp);
-        if (!floor.hasGround) tp.watchUntilMs = nowMs + 5000;
+        if (!floor.hasGround) {
+            tp.watchNextMs = nowMs + kWaterCheckIntervalMs;
+            tp.watchUntilMs = nowMs + kWaterCheckTimeoutMs;
+        }
         if (!g_overlay.config().gamePins) {
             vh::notify(lmap::formatTeleportDone(tp.req.doneFormat, tp.req.label, tp.hold.x, tp.hold.y, finalZ).c_str());
         }
@@ -216,13 +226,16 @@ void tickTeleport(ActiveTeleport& tp) {
 
     tp.phase = ActiveTeleport::Phase::Returning;
     tp.wait.start(nowMs);
-    holdAt(tp, tp.origin);
+    requestCollisionAtCoord(tp.origin);
+    moveTeleportTarget(tp, tp.origin);
 }
 
 // Lifts the player back up if the land they were put under at last loads.
 void watchLanding(ActiveTeleport& tp) {
     using namespace vh::natives;
-    if (GetTickCount64() >= tp.watchUntilMs || !tp.target.valid() || !doesEntityExist(tp.target)) {
+    const uint64_t nowMs = GetTickCount64();
+    if (nowMs < tp.watchNextMs) return;
+    if (nowMs > tp.watchUntilMs || !tp.target.valid() || !doesEntityExist(tp.target)) {
         tp.watchUntilMs = 0;
         return;
     }
@@ -231,9 +244,10 @@ void watchLanding(ActiveTeleport& tp) {
         tp.watchUntilMs = 0;
         return;
     }
+    tp.watchNextMs = nowMs + kWaterCheckIntervalMs;
     const lmap::TeleportFloor floor = probeFloor(at, false);
     if (!lmap::teleportSankUnderGround(floor, at.z)) return;
-    holdAt(tp, vh::Vector3{at.x, at.y, floor.groundZ + 1.2f, 0.0f});
+    moveTeleportTarget(tp, vh::Vector3{at.x, at.y, floor.groundZ + 1.2f, 0.0f});
     tp.watchUntilMs = 0;
     vh::log("Teleport: ground %.1f found above the player (%.1f), lifted onto it", floor.groundZ, at.z);
 }
@@ -408,7 +422,7 @@ std::vector<int> g_catalogBlips;
 void leaveGame() {
     g_bridge.shutdownRequested.store(true, std::memory_order_release);  // the overlay thread ends by itself
     if (g_teleport.active()) {  // not left frozen, nor dropped from the sky
-        holdAt(g_teleport, g_teleport.origin);
+        moveTeleportTarget(g_teleport, g_teleport.origin);
         releaseTeleport(g_teleport);
     }
     for (const auto& b : g_blips) if (blipExists(b.handle)) removeBlip(b.handle);
@@ -753,10 +767,12 @@ void scriptMain() {
 
         // 2. Pending or running teleport. The rest waits meanwhile: the player is not really there yet
         lmap::TeleportRequest tp{};
-        if (g_bridge.takeTeleport(tp)) {
-            startTeleport(teleport, tp);
-        } else if (teleport.active()) {
+        if (teleport.active()) {
             tickTeleport(teleport);
+            if (!teleport.active()) g_bridge.finishTeleport();
+        } else if (g_bridge.takeTeleport(tp)) {
+            startTeleport(teleport, tp);
+            if (!teleport.active()) g_bridge.finishTeleport();
         }
         if (teleport.active()) {
             vh::wait(0);

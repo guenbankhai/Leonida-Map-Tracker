@@ -426,35 +426,19 @@ int main(int argc, char** argv) {
         using A = W::Action;
         W w;
         w.start(1000);
-        CHECK(w.tick(1016, false, true) == A::Wait);   // the flag may still be the old place's
-        CHECK(w.tick(1032, false, true) == A::Wait);
-        CHECK(w.tick(1048, false, true) == A::Wait);   // first tick that counts
-        CHECK(w.tick(1064, false, false) == A::Wait);  // unloaded again: the count starts over
-        CHECK(w.tick(1080, false, true) == A::Wait);
-        CHECK(w.tick(1096, false, true) == A::Probe);
-        CHECK(w.tick(3079, false, true) == A::Probe);
-        CHECK(w.tick(3080, false, true) == A::GiveUp);  // loaded for 2 s, still no ground
+        CHECK(w.tick(1016, true) == A::Wait);   // the flag may still be the old place's
+        CHECK(w.tick(1032, true) == A::Wait);
+        CHECK(w.tick(1048, true) == A::Wait);
+        CHECK(w.tick(1064, false) == A::Wait);  // unloaded again: the count starts over
+        CHECK(w.tick(1080, true) == A::Wait);
+        CHECK(w.tick(1096, true) == A::Probe);
+        CHECK(w.tick(1595, true) == A::Wait);
+        CHECK(w.tick(1596, true) == A::Probe);
+        CHECK(w.tick(2096, true) == A::Probe);
+        CHECK(w.tick(2596, true) == A::FinalProbe);
         w.start(0);
-        CHECK(w.tick(7999, false, false) == A::Wait);
-        CHECK(w.tick(8000, false, false) == A::Probe);  // never loaded: one last look
-        CHECK(w.tick(8016, false, false) == A::GiveUp);
-        w.start(0);
-        CHECK(w.tick(10000, true, false) == A::Wait);   // longer while the map is open
-        CHECK(w.tick(10016, false, false) == A::Wait);  // closed: a full wait starts, no instant failure
-        CHECK(w.tick(18015, false, false) == A::Wait);
-        CHECK(w.tick(18016, false, false) == A::Probe);
-        w.start(0);
-        CHECK(w.tick(15000, true, false) == A::Probe);
-        CHECK(w.tick(15016, true, false) == A::GiveUp);
-
-        // Out at sea: water accepted alone after half a second of loaded collision, or at the last look
-        w.start(0);
-        for (uint64_t t = 16; t <= 64; t += 16) w.tick(t, false, true);
-        CHECK(!w.waterAlone(64) && !w.waterAlone(1547) && w.waterAlone(1548));
-        w.start(0);
-        CHECK(!w.waterAlone(7999));
-        w.tick(8000, false, false);
-        CHECK(w.waterAlone(8000));
+        CHECK(w.tick(2499, false) == A::Wait);
+        CHECK(w.tick(2500, false) == A::FinalProbe);  // never loaded: one last look
 
         auto z = [](bool ground, float groundZ, bool water, float waterZ, bool alone) {
             float out = -999.0f;
@@ -470,7 +454,28 @@ int main(int argc, char** argv) {
         CHECK(!lmap::teleportSankUnderGround({true, 0.2f, false, 0.0f}, 0.8f));   // standing on it
         CHECK(!lmap::teleportSankUnderGround({true, -40.0f, false, 0.0f}, 0.8f));  // sea floor
         CHECK(!lmap::teleportSankUnderGround({false, 0.0f, false, 0.0f}, 0.8f));
-        std::printf("[PASS] Teleport: ground wait, map closed on the way, last look, water surface\n");
+        std::printf("[PASS] Teleport: ground wait, probe budget, timeout, water surface\n");
+    }
+
+    // The hotkey uses the same icon hit as hover and consumes presses even during cooldown.
+    {
+        const lmap::MarkerRef ref{lmap::MapSource::MapGenie, 0};
+        const lmap::ProjectedPin pins[] = {{ref, 100.0f, 200.0f, false, 12.0f}};
+        CHECK(lmap::pickProjectedPin(pins, 111.0f, 200.0f) == ref);
+        CHECK(lmap::pickProjectedPin(pins, 112.0f, 200.0f) == ref);
+        CHECK(!lmap::pickProjectedPin(pins, 113.0f, 200.0f).valid());
+
+        lmap::KeyPress key;
+        lmap::TeleportGate gate;
+        const auto press = [&](bool down, uint64_t nowMs) { return key.pressed(down) && gate.accept(nowMs); };
+        CHECK(press(true, 1000));
+        CHECK(!press(true, 1001) && !press(false, 1002));
+        CHECK(!press(true, 3000));  // still in progress
+        gate.finish(3100);
+        CHECK(!press(false, 3200) && !press(true, 4599));  // one millisecond left
+        CHECK(!press(true, 4600));  // holding through the end of cooldown does not fire
+        CHECK(!press(false, 4601) && press(true, 4602));
+        std::printf("[PASS] Teleport hotkey: icon hit radius, key edge, busy and cooldown\n");
     }
 
     // Ticked by the game: a sound while playing, the message when the map opens
@@ -2976,7 +2981,7 @@ int main(int argc, char** argv) {
         st.menuRect = st.listRect = st.trackerRect = st.detailRect = {};
         st.nativeMap.active = true;
         st.cfg.showDetailOnHover = true;
-        st.visiblePins = {{pinned, 600.0f, 400.0f, false}, {other, 900.0f, 400.0f, false}};
+        st.visiblePins = {{pinned, 600.0f, 400.0f, false, 20.0f}, {other, 900.0f, 400.0f, false, 20.0f}};
         st.hoveredMarker = {};
         st.pinnedMarker = {};
         st.menuOpen = true;
