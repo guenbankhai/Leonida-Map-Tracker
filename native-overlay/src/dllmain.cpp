@@ -631,6 +631,8 @@ void scriptMain() {
         bool completeSent = false;  // whole category found: every marker of the pool reported once
     };
     const bool hasCategoryTotal = vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
+    const bool hasCategoryCounts = vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) &&
+                                   vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND);
     std::vector<CategoryCounter> counters;
     std::vector<uint32_t> scanCategory;
     {
@@ -645,7 +647,7 @@ void scriptMain() {
             scanReported.assign(scanHashes.size(), false);
             scanAnswered.assign(scanHashes.size(), false);
             scanCategory.assign(scanHashes.size(), 0u);
-            if (vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND)) {
+            if (hasCategoryCounts) {
                 for (const auto& item : gameItems.items()) {
                     if (item.kind == 'n') {
                         CategoryCounter counter;
@@ -897,6 +899,9 @@ void scriptMain() {
     bool manualResync = false;
     std::optional<std::vector<lmap::ProbeBlip>> loadStockBlips;
     lmap::GameAnswers snapshot;
+    lmap::GameReadPass snapshotReads;
+    std::optional<lmap::GameReadPass> firstSnapshotReads;
+    uint64_t nextSnapshotRead = 0;
     const char* loadSource = "startup";
     using SaveDataGet = decltype(vise_gameui_api_v1::save_data_get);
     SaveDataGet saveDataGet = nullptr;
@@ -912,6 +917,7 @@ void scriptMain() {
     std::vector<char> savePayload(saveDataGet ? 4096 : 0);
     uint64_t nextSaveCheck = 0;
     uint64_t saveGeneration = 0;
+    uint64_t settledGeneration = 0;
     bool generationAvailable = false;
     bool targetNearby = false;
     uint64_t nextTargetSample = 0;
@@ -1053,27 +1059,10 @@ void scriptMain() {
 
         const bool pauseKey = g_bridge.pauseKeyPressed.exchange(false, std::memory_order_acq_rel) && !mapOpen;
         lmap::TickBudget budget;
-        auto restartSync = [&](const char* source) {
-            scanFinds.take();
-            statFinds.take();
-            told.clear();
+        auto resetSyncSweep = [&] {
             snapshot.clear();
-            g_bridge.discardSyncUpdates();
-            snapshotPending = true;
-            snapshotComplete = false;
-            loadStockBlips.reset();
-            loadDupeScanAttempted = false;
-            abandonStockScan();
-            retryScanMs = mapCloseScanMs = 0;
-            validatePins = true;
-            validationCursor.reset();
-            loadPending = true;
-            loadSource = source;
+            snapshotReads.groups.clear();
             inventoryPrepared = false;
-            saveWatch = {};
-            pinQueue.replace({});
-            pinPlanning = PinPlanning::Idle;
-            planLive.reset();
             scanBaselineDone = statBaselineDone = false;
             scanCursor = categoryCursor = statCursor = opCursor = kitCursor = 0;
             std::fill(scanReported.begin(), scanReported.end(), false);
@@ -1088,10 +1077,34 @@ void scriptMain() {
                 item.answered = item.reported = false;
                 item.counter = lmap::CounterRise{};
             }
-            recentPath.clear();
-            syncAgain = confirmCategory = false;
+            confirmCategory = false;
             scanPending = extraPending = statPending = true;
             syncPhase = lmap::PerfLog::LoadSync;
+        };
+        auto restartSync = [&](const char* source) {
+            scanFinds.take();
+            statFinds.take();
+            told.clear();
+            firstSnapshotReads.reset();
+            nextSnapshotRead = 0;
+            g_bridge.discardSyncUpdates();
+            snapshotPending = true;
+            snapshotComplete = false;
+            loadStockBlips.reset();
+            loadDupeScanAttempted = false;
+            abandonStockScan();
+            retryScanMs = mapCloseScanMs = 0;
+            validatePins = true;
+            validationCursor.reset();
+            loadPending = true;
+            loadSource = source;
+            saveWatch = {};
+            pinQueue.replace({});
+            pinPlanning = PinPlanning::Idle;
+            planLive.reset();
+            recentPath.clear();
+            syncAgain = false;
+            resetSyncSweep();
         };
 
         const auto nowMs = GetTickCount64();
@@ -1128,6 +1141,10 @@ void scriptMain() {
                 restartSync("ped");
             }
             if (!playerReady || tel.screenFadedOut) {
+                // A partial sweep that crossed a fade or ped gap cannot confirm negatives.
+                if (snapshotPending && !loadPending && pedValidTicks > 0 && !mapOpen) {
+                    restartSync("player readiness interrupted");
+                }
                 pedValidTicks = 0;
                 tel.valid = false;
                 tel.targetMarker = {};
@@ -1228,10 +1245,12 @@ void scriptMain() {
         }
         if (!syncEnabled && snapshotPending) {
             snapshot.clear();
+            firstSnapshotReads.reset();
             snapshotComplete = true;
         }
         const bool runSync = syncEnabled && !loadPending && !mapOpen && playerReady && !tel.screenFadedOut &&
-                             !snapshotComplete && (scanPending || extraPending || statPending);
+                             !snapshotComplete && nowMs >= nextSnapshotRead &&
+                             (scanPending || extraPending || statPending);
         const auto answer = [&](uint32_t hash, bool collected) {
             if (snapshotPending) snapshot[hash] = collected;
             else if (collected) pushFoundOnce(hash);
@@ -1239,12 +1258,28 @@ void scriptMain() {
         const auto syncStart = measure && runSync ? lmap::qpcNow() : 0;
         if (runSync && scanPending && budget.available()) {
             for (; scanCursor < scanHashes.size() && budget.available(); ++scanCursor) {
-                if (!counters.empty() && !scanBaselineDone) {
+                if (hasCategoryCounts && !scanBaselineDone) {
                     scanCategory[scanCursor] = vh::invoke<uint32_t>(ID_COLLECTABLE_GET_CATEGORY, scanHashes[scanCursor]);
                 }
                 if (scanReported[scanCursor]) continue;
                 const uint32_t hash = scanHashes[scanCursor];
                 const int found = vh::invokeOr(-1, ID_COLLECTABLE_GET_NUM_FOUND, hash);
+                if (snapshotPending) {
+                    const uint32_t category = scanCategory[scanCursor];
+                    auto [it, first] = snapshotReads.groups.try_emplace(category);
+                    auto& reads = it->second;
+                    if (first) {
+                        const auto categoryId = static_cast<uint64_t>(category);
+                        const int total = category && hasCategoryTotal ? vh::invokeOr(
+                            -1, ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES, categoryId, uint64_t{0}) : -1;
+                        const int categoryFound = category ? vh::invokeOr(
+                            -1, ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND, categoryId, uint64_t{0}) : -1;
+                        reads.failed = total <= 0 || categoryFound < 0 || categoryFound > total;
+                        if (!reads.failed) reads.source = {static_cast<uint64_t>(total), static_cast<uint64_t>(categoryFound)};
+                    }
+                    if (found < 0) reads.failed = true;
+                    else reads.values.emplace(hash, static_cast<uint32_t>(found));
+                }
                 if (found < 0) continue;
                 const bool hadAnswer = scanAnswered[scanCursor];
                 scanAnswered[scanCursor] = true;
@@ -1271,7 +1306,10 @@ void scriptMain() {
                     }
                     const int found = vh::invokeOr(-1, ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND,
                                                       static_cast<uint64_t>(counter.category), static_cast<uint64_t>(0));
-                    if (found < 0) continue;
+                    if (found < 0) {
+                        if (snapshotPending) snapshotReads.groups[counter.category].failed = true;
+                        continue;
+                    }
                     const int unexplained = found - known;
                     // The whole category found and as many markers as the game has items: all of them
                     if (!counter.completeSent && hasCategoryTotal && counter.poolSize > 0 && found == counter.poolSize &&
@@ -1287,6 +1325,8 @@ void scriptMain() {
                         counter.unexplained = unexplained;
                         vh::log("Game sync: category %08X (%s): %d found, %d by known ids",
                                 counter.category, counter.pool.c_str(), found, known);
+                    } else if (snapshotPending) {
+                        counter.unexplained = unexplained;
                     } else if (unexplained > counter.unexplained + static_cast<int>(lmap::PassFinds::kMostAtOnce)) {
                         vh::log("Game sync: category %08X (%s): %d finds at once, taken as made before (another save)",
                                 counter.category, counter.pool.c_str(), unexplained - counter.unexplained);
@@ -1355,15 +1395,28 @@ void scriptMain() {
                                 static_cast<unsigned long long>(rawIds[2]), static_cast<unsigned long long>(rawIds[3]),
                                 inventoryCount);
                     }
+                    if (snapshotPending) {
+                        auto& reads = snapshotReads.groups[lmap::GameReadPass::statGroup('k')];
+                        std::copy_n(rawIds, reads.source.size(), reads.source.begin());
+                        const auto activeId = static_cast<uint32_t>(rawIds[0]);
+                        reads.failed = !hasCharacterInventory || !inventoryIdsRead ||
+                                       activeId == 0 || activeId == 0xFFFFFFFFu;
+                    }
                 }
             }
             for (; opCursor < opHashes.size() && budget.available(); ++opCursor) {
                 if (opReported[opCursor]) continue;
                 alignas(16) uint64_t statId[4] = {kStatGangLocationCleared, opHashes[opCursor], 0, 0};
                 alignas(16) uint64_t value = 0;
-                if (vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
+                const bool answered = vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
                     vh::invoke<int>(ID_STAT_ID_GET_BOOL, reinterpret_cast<uint64_t>(statId),
-                                    reinterpret_cast<uint64_t>(&value)) != 0) {
+                                    reinterpret_cast<uint64_t>(&value)) != 0;
+                if (snapshotPending) {
+                    auto& reads = snapshotReads.groups[lmap::GameReadPass::statGroup('g')];
+                    if (answered) reads.values.emplace(opHashes[opCursor], static_cast<uint32_t>(value));
+                    else reads.failed = true;
+                }
+                if (answered) {
                     opReported[opCursor] = (value & 0xFFFFFFFFull) != 0;
                     answer(opHashes[opCursor], opReported[opCursor]);
                 }
@@ -1371,14 +1424,21 @@ void scriptMain() {
             for (; opCursor >= opHashes.size() && kitCursor < kitHashes.size() && budget.available(); ++kitCursor) {
                 if (kitReported[kitCursor]) continue;
                 bool answered = inventoryCount > 0 && inventoryIdsRead;
+                uint32_t ownedBy = 0;
                 for (int i = 0; i < inventoryCount; ++i) {
                     const int count = vh::invokeOr(-1, ID_INVENTORY_GET_ITEM_COUNT,
                         static_cast<uint64_t>(inventoryIds[i]), static_cast<uint64_t>(kitHashes[kitCursor]), uint64_t{0});
                     if (count > 0) {
                         kitReported[kitCursor] = true;
-                        break;
+                        if (!snapshotPending) break;
+                        ownedBy |= 1u << i;
                     }
                     answered &= count >= 0;
+                }
+                if (snapshotPending) {
+                    auto& reads = snapshotReads.groups[lmap::GameReadPass::statGroup('k')];
+                    if (answered) reads.values.emplace(kitHashes[kitCursor], ownedBy);
+                    else reads.failed = true;
                 }
                 if (answered || kitReported[kitCursor]) answer(kitHashes[kitCursor], kitReported[kitCursor]);
             }
@@ -1428,6 +1488,11 @@ void scriptMain() {
                     }
                     continue;
                 }
+                if (snapshotPending) {
+                    auto& reads = snapshotReads.groups[lmap::GameReadPass::statGroup(item.kind)];
+                    if (answered) reads.values.emplace(item.hash, static_cast<uint32_t>(value));
+                    else reads.failed = true;
+                }
                 if (!answered) continue;
                 const bool hadAnswer = std::exchange(item.answered, true);
                 item.reported = item.stat.done(static_cast<uint32_t>(value & 0xFFFFFFFFull));
@@ -1472,13 +1537,30 @@ void scriptMain() {
             !loadPending && !mapOpen &&
             playerReady && !tel.screenFadedOut && (!generationAvailable || checkedGeneration || !syncEnabled);
         if (commitSnapshot) {
-            std::optional<lmap::GameAnswers> completed;
-            if (syncEnabled) completed.emplace(std::move(snapshot));
+            std::optional<lmap::GameSnapshot> completed;
+            if (syncEnabled) {
+                // A generation seen while the game is still starting cannot establish a switch.
+                const bool confirmedSwitch = checkedGeneration && lmap::saveGenerationChanged(settledGeneration, saveGeneration);
+                completed.emplace(lmap::GameSnapshot{std::move(snapshot), confirmedSwitch});
+                if (checkedGeneration) settledGeneration = saveGeneration;
+            }
             g_bridge.finishLoad(++gameLoad, std::move(completed), std::exchange(loadStockBlips, std::nullopt));
             snapshotPending = snapshotComplete = false;
+            firstSnapshotReads.reset();
+            snapshotReads.groups.clear();
+            nextSnapshotRead = 0;
         }
         const bool sweepFinished = runSync && !scanPending && !extraPending && !statPending;
-        if (sweepFinished && snapshotPending) snapshotComplete = true;
+        if (sweepFinished && snapshotPending) {
+            if (!firstSnapshotReads) {
+                firstSnapshotReads.emplace(std::move(snapshotReads));
+                nextSnapshotRead = GetTickCount64() + lmap::GameReadPass::kSettleMs;
+                resetSyncSweep();
+            } else {
+                snapshotReads.keepStableNegatives(*firstSnapshotReads, snapshot);
+                snapshotComplete = true;
+            }
+        }
         if (commitSnapshot || (sweepFinished && !snapshotPending)) {
             scanPending = confirmCategory || syncAgain;
             extraPending = statPending = syncAgain;

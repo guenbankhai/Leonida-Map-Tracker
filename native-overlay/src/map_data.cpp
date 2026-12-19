@@ -670,12 +670,49 @@ MarkerRef MapDataStore::pickWaypointTarget(double wx, double wy, int pinMode,
     return matches.empty() || matches.front().collected ? MarkerRef{} : matches.front().ref;
 }
 
-void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers) {
+void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers, bool confirmedSwitch) {
     if (answers.empty()) return;
     ensureKeyIndex();
+    // Include the real on-disk progress in the decision when the initial read used a backup.
+    const bool progressReady = progress.mergeBeforeSave(progressPath, writer);
+    struct CategoryReads { size_t losses = 0; bool positive = false; };
+    std::unordered_map<int, CategoryReads> categories;
+    size_t losses = 0;
+    if (!confirmedSwitch) {
+        for (const auto& [key, value] : answers) {
+            const auto marker = m_keyIndex.find(key);
+            if (marker == m_keyIndex.end()) continue;
+            auto& category = categories[mapgenie.markers[marker->second.index].catIndex];
+            category.positive |= value;
+            if (!value && progress.isCollected(key)) {
+                ++category.losses;
+                ++losses;
+            }
+        }
+    }
+    const bool largeDrop = losses > 10 && losses > progress.collected.size() / 2;
+    if (largeDrop) {
+        vh::log("Game sync: warning: kept %zu of %zu existing ticks after a large drop without a confirmed save switch",
+                losses, progress.collected.size());
+    }
+    for (const auto& [index, category] : categories) {
+        if (!largeDrop && !category.positive && category.losses >= 3) {
+            vh::log("Game sync: keeping %zu ticks for %s (zero burst without a confirmed save switch)",
+                    category.losses, mapgenie.categories[index].name.c_str());
+        }
+    }
     bool changed = false;
     for (const auto& [key, value] : answers) {
-        if (m_keyIndex.contains(key)) changed |= progress.applyGameTick(key, value);
+        const auto marker = m_keyIndex.find(key);
+        if (marker == m_keyIndex.end()) continue;
+        if (!value) {
+            if (!progressReady || largeDrop) continue;
+            if (!confirmedSwitch) {
+                const auto& category = categories.at(mapgenie.markers[marker->second.index].catIndex);
+                if (!category.positive && category.losses >= 3) continue;
+            }
+        }
+        changed |= progress.applyGameTick(key, value);
     }
     if (changed) {
         ++collectedRevision;

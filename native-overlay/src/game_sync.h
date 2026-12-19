@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cmath>
 #include <utility>
 #include <cstdint>
@@ -19,6 +20,30 @@ inline bool mergeProgressValue(bool collected, std::optional<bool> answer) {
 
 using GameAnswers = std::unordered_map<uint32_t, bool>;
 using MarkerAnswers = std::unordered_map<std::string, bool>;
+
+struct GameSnapshot {
+    GameAnswers answers;
+    bool confirmedSwitch = false;
+};
+
+inline bool saveGenerationChanged(uint64_t settled, uint64_t current) {
+    return settled != 0 && current > settled;
+}
+
+// Each family must give two complete, matching reads before it can clear a tick.
+class GameReadPass {
+public:
+    static constexpr uint64_t kSettleMs = 3000;
+    static constexpr uint64_t statGroup(char kind) { return (uint64_t{1} << 32) + kind; }
+
+    struct Group {
+        std::array<uint64_t, 4> source{};  // category counts or the inventory IDs
+        std::unordered_map<uint32_t, uint32_t> values;
+        bool failed = false;
+    };
+    std::unordered_map<uint64_t, Group> groups;
+    void keepStableNegatives(const GameReadPass& first, GameAnswers& answers) const;
+};
 
 // Game collectible hash -> progress key of the matching map marker (data/game_items.txt,
 // built by scripts/build_game_item_map.py).

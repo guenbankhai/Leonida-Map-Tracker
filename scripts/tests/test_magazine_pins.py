@@ -1,0 +1,42 @@
+import collections
+import json
+from pathlib import Path
+import sys
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_game_item_map import DATA, JASON_STYLE_CATEGORY, magazine_matches, pool_route, read_categories
+
+
+class MagazinePinsTest(unittest.TestCase):
+    def test_unnamed_jason_ids_route_by_game_category(self):
+        _, categories = read_categories(DATA / "collectable_categories.txt")
+        ids = ("4E590C48", "5E1FABD5", "ADBF8B5B", "DDC7AB2B", "E219F40F", "F288D4AD")
+        for hex_id in ids:
+            with self.subTest(hex_id=hex_id):
+                self.assertEqual(categories[hex_id], JASON_STYLE_CATEGORY)
+                self.assertEqual(pool_route(int(hex_id, 16), "Unnamed collectible #1", categories),
+                                 ("jason_style", None, "Jason's Magazine Style"))
+        self.assertEqual(pool_route(0, "Unnamed collectible #1", categories)[0], "misc")
+
+    def test_generated_table_has_all_45_magazines_as_direct_rules(self):
+        game_data = ROOT / "assets" / "data"
+        mapgenie = json.loads((game_data / "mapgenie.json").read_text(encoding="utf-8"))
+        categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
+        matches = magazine_matches(DATA / "magazine_pins.txt", mapgenie, categories)
+        self.assertEqual(collections.Counter(pool for pool, _ in matches.values()),
+                         {"jason_style": 13, "lucia_style": 15, "tattoo": 17})
+        rows = (game_data / "game_items.txt").read_text(encoding="ascii").splitlines()
+        by_hash = collections.defaultdict(list)
+        for row in rows:
+            if row and not row.startswith(("#", "@", "=", "+")):
+                hex_id, kind, key, *_ = row.split()
+                by_hash[int(hex_id, 16)].append((kind, key))
+        for item_hash, (_, key) in matches.items():
+            self.assertEqual(by_hash[item_hash], [("c", key)], f"{item_hash:08X}")
+
+
+if __name__ == "__main__":
+    unittest.main()

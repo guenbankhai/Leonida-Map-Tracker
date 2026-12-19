@@ -1,6 +1,7 @@
 #include "game_sync.h"
 #include <unordered_set>
 #include "background_writer.h"
+#include "vicehook_dyn.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -343,6 +344,31 @@ MarkerAnswers GameSyncResolver::snapshot(const GameItemMap& map, const GameAnswe
     // A confirmed ID or complete pool takes precedence over a negative.
     for (const auto& key : foundKeys) markers[key] = true;
     return markers;
+}
+
+void GameReadPass::keepStableNegatives(const GameReadPass& first, GameAnswers& answers) const {
+    for (const auto& [id, group] : groups) {
+        const auto previous = first.groups.find(id);
+        bool failed = group.failed || previous == first.groups.end() || previous->second.failed;
+        if (!failed && id <= UINT32_MAX) {
+            const size_t known = std::count_if(group.values.begin(), group.values.end(),
+                                               [](const auto& read) { return read.second > 0; });
+            const uint64_t total = group.source[0], found = group.source[1];
+            failed = known > found || (group.values.size() == total && known != found);
+        }
+        if (!failed && group.source == previous->second.source && group.values == previous->second.values) continue;
+        if (id <= UINT32_MAX) {
+            vh::log("Game sync: keeping ticks for collectible category %08X (%s)",
+                    static_cast<unsigned>(id), failed ? "read unavailable" : "reads changed");
+        } else {
+            vh::log("Game sync: keeping ticks for rule kind %c (%s)",
+                    static_cast<int>(id - (uint64_t{1} << 32)), failed ? "read unavailable" : "reads changed");
+        }
+        for (const auto& [hash, value] : group.values) {
+            const auto answer = answers.find(hash);
+            if (answer != answers.end() && !answer->second) answers.erase(answer);
+        }
+    }
 }
 
 const GameItem* GameItemMap::find(uint32_t hash) const {

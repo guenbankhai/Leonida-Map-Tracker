@@ -31,6 +31,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # also when run with python -I
 from game_item_rules import KENTON_SET, activity_lines, atm_lines, build_matches, circuit_lines, kenton_block, lab_lines, norm, safe_lines  # noqa: E402
 
+DATA = Path(__file__).resolve().parent / "data"
+JASON_STYLE_CATEGORY = "B04BDC3A"
+MAGAZINE_CATEGORIES = {
+    "jason_style": "Jason's Magazine Style",
+    "lucia_style": "Lucia's Magazine Style",
+    "tattoo": "Magazine Tattoo",
+}
+
 # Markers of the mixed pools (several map categories the game does not tell apart):
 # MapGenie group or category names, or a callable on (group, category, marker).
 MIXED_POOLS = {
@@ -51,13 +59,38 @@ POOLS = (
     ("watchblancgiroux", "watch", None, "Watch"),
     ("watchnovak", "watch", None, "Watch"),
     ("basketballhoop", "hoop", None, "Basketball Hoop"),
-    ("uniquelooktattoo", "tattoo", None, "Magazine Tattoo"),
-    ("uniquelookhairstylefemale", "lucia_style", None, "Lucia's Magazine Style"),
-    ("uniquelookmakeup", "lucia_style", None, "Lucia's Magazine Style"),
-    ("uniquelookhairstylemale", "jason_style", None, "Jason's Magazine Style"),
+    ("uniquelooktattoo", "tattoo", None, MAGAZINE_CATEGORIES["tattoo"]),
+    ("uniquelookhairstylefemale", "lucia_style", None, MAGAZINE_CATEGORIES["lucia_style"]),
+    ("uniquelookmakeup", "lucia_style", None, MAGAZINE_CATEGORIES["lucia_style"]),
+    ("uniquelookhairstylemale", "jason_style", None, MAGAZINE_CATEGORIES["jason_style"]),
     ("golddoubloonlocation", "doubloon", None, "Gold Doubloon"),
     ("Meteorite #", "meteorite", None, "Meteorite"),
 )
+
+
+def pool_route(item_hash, name, item_categories):
+    if item_categories.get(f"{item_hash:08X}") == JASON_STYLE_CATEGORY:
+        return "jason_style", None, MAGAZINE_CATEGORIES["jason_style"]
+    return next(((pool, group, category) for prefix, pool, group, category in POOLS
+                 if name.startswith(prefix)), None)
+
+
+def magazine_matches(path, mapgenie, categories):
+    markers = {"mg:%d" % m["id"]: m for m in mapgenie["markers"]}
+    matches, keys = {}, set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        row, title = line.split(" | ", 1)
+        hex_id, pool, source_key, key = row.split()
+        item_hash = int(hex_id, 16)
+        marker = markers.get(key)
+        if (not marker or marker["title"] != title or categories[marker["catId"]][1] != MAGAZINE_CATEGORIES[pool]
+                or item_hash in matches or key in keys):
+            raise ValueError(f"Invalid or duplicate magazine pin for {source_key}: {key}")
+        matches[item_hash] = (pool, key)
+        keys.add(key)
+    return matches
 
 
 def exact_by_position(places, mapgenie, sg_category, mg_category, key_to_name, max_dist):
@@ -226,14 +259,7 @@ READING_CATEGORY = "F00DFD81"
 READING_MAP_CATEGORY = "Magazine, Book, or Comic"
 
 
-def category_counters(path, lines, mapgenie, categories):
-    """Lines to append for the game categories that hold more collectables than ids are known.
-
-    The game counts what is found per category, so a find whose id is unknown still shows up there:
-    '<category> n <pool>' tells the mod to tick the nearest uncollected marker of the pool when the
-    counter rises by more than its known ids explain. Also moves (in place) the unnamed reading ids
-    from the mixed 'misc' pool to a 'reading' pool made of the reading markers only.
-    """
+def read_categories(path):
     totals, item_category = {}, {}
     for raw in path.read_text(encoding="ascii").splitlines():
         parts = raw.split()
@@ -241,6 +267,17 @@ def category_counters(path, lines, mapgenie, categories):
             totals[parts[1]] = int(parts[2])
         elif len(parts) == 3 and parts[0] == "I":
             item_category[parts[1]] = parts[2]
+    return totals, item_category
+
+
+def category_counters(totals, item_category, lines, mapgenie, categories):
+    """Lines to append for the game categories that hold more collectables than ids are known.
+
+    The game counts what is found per category, so a find whose id is unknown still shows up there:
+    '<category> n <pool>' tells the mod to tick the nearest uncollected marker of the pool when the
+    counter rises by more than its known ids explain. Also moves (in place) the unnamed reading ids
+    from the mixed 'misc' pool to a 'reading' pool made of the reading markers only.
+    """
     marker_category = {"mg:%d" % m["id"]: categories[m["catId"]][1] for m in mapgenie["markers"]}
     pools_present = {line.split()[1] for line in lines if line.startswith("@ ")}
 
@@ -295,13 +332,19 @@ def main():
 
     root = Path(args.save_garage)
     collectibles, weapons, operations = save_garage_names(root / "engine")
+    known = {item_hash for item_hash, _name in collectibles}
     if args.unnamed_ids:
-        known = {item_hash for item_hash, _name in collectibles}
         for number, hex_id in enumerate(json.loads(Path(args.unnamed_ids).read_text(encoding="utf-8")), 1):
             if int(hex_id, 16) not in known:
                 known.add(int(hex_id, 16))
                 collectibles.append((int(hex_id, 16), "Unnamed collectible #%d" % number))
     mapgenie = json.loads(Path(args.mapgenie).read_text(encoding="utf-8"))
+    categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
+    totals, item_categories = read_categories(Path(args.categories) if args.categories else DATA / "collectable_categories.txt")
+    magazines = magazine_matches(DATA / "magazine_pins.txt", mapgenie, categories)
+    for hex_id, category in item_categories.items():
+        if category == JASON_STYLE_CATEGORY and int(hex_id, 16) not in known:
+            collectibles.append((int(hex_id, 16), "Unnamed collectible " + hex_id))
 
     places_path = root / "ui" / "map" / "places.json"
     lines, seen_keys, per_category = [], set(), {}
@@ -347,7 +390,6 @@ def main():
                 lines.append("%08X c mg:%d" % (item_hash, marker["id"]))
                 per_category["exact position (doubloons, hoops)"] = per_category.get("exact position (doubloons, hoops)", 0) + 1
 
-    categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
     # The four doubloon finds of the Nuestra Señora del Ocio wreck: unnamed, so all or nothing,
     # like Kenton's other wrecks.
     ocio_ids = [item_hash for item_hash, name in collectibles if name.startswith("Ocio doubloons #")]
@@ -360,20 +402,35 @@ def main():
         per_category["Ocio wreck (set)"] = len(ocio_markers)
     used_hashes = {int(line.split()[0], 16) for line in lines if not line.startswith("=")}
     pool_markers = {}
+    magazine_keys = {key for _pool, key in magazines.values()}
     for item_hash, name in collectibles:
-        for prefix, pool, group, category in POOLS:
-            if not name.startswith(prefix) or item_hash in used_hashes:
-                continue
+        route = pool_route(item_hash, name, item_categories)
+        magazine = magazines.get(item_hash)
+        if magazine:
+            pool, key = magazine
+            if not route or pool != route[0] or key in seen_keys or item_hash in used_hashes:
+                raise ValueError(f"Conflicting magazine mapping for {item_hash:08X}: {key}")
+            seen_keys.add(key)
+            used_hashes.add(item_hash)
+            lines.append("%08X c %s" % (item_hash, key))
+            category = MAGAZINE_CATEGORIES[pool]
+            per_category[category] = per_category.get(category, 0) + 1
+        elif route and item_hash not in used_hashes:
+            pool, group, category = route
             used_hashes.add(item_hash)
             lines.append("%08X p %s" % (item_hash, pool))
-            mixed = MIXED_POOLS.get(pool)
-            pool_markers.setdefault(pool, [
-                m for m in mapgenie["markers"]
-                if (mixed and mixed(categories[m["catId"]][0], categories[m["catId"]][1], m))
-                or (group and categories[m["catId"]][0] == group) or (category and categories[m["catId"]][1] == category)
-            ])
+            if pool not in pool_markers:
+                mixed = MIXED_POOLS.get(pool)
+                pool_markers[pool] = [
+                    m for m in mapgenie["markers"]
+                    if "mg:%d" % m["id"] not in magazine_keys
+                    and ((mixed and mixed(*categories[m["catId"]], m))
+                         or (group and categories[m["catId"]][0] == group)
+                         or (category and categories[m["catId"]][1] == category))
+                ]
             per_category["pool " + pool] = per_category.get("pool " + pool, 0) + 1
-            break
+    if magazines.keys() - used_hashes:
+        raise ValueError("Magazine IDs missing from the collectible catalogue")
     for pool, markers in pool_markers.items():
         lines += ["@ %s mg:%d" % (pool, marker["id"]) for marker in markers]
 
@@ -393,7 +450,7 @@ def main():
     per_category["safes, with their operation"] = len(safes)
 
     if args.categories:
-        counters = category_counters(Path(args.categories), lines, mapgenie, categories)
+        counters = category_counters(totals, item_categories, lines, mapgenie, categories)
         lines += counters
         per_category["category counters (families with unknown ids)"] = sum(1 for c in counters if " n " in c)
 
@@ -401,6 +458,7 @@ def main():
         "# Generated by scripts/build_game_item_map.py. Game ids from Save Garage (NotHGM, GPL-3);",
         "# positions of doubloons and hoops from jeanropke's interactive map; unnamed ids of the 'misc' pool",
         "# listed by LootGoblinTracker (Matotoru). GPL-3: see game_items.LICENSE.md",
+        "# Direct style and tattoo magazine IDs from GTAVIMap: see magazine_pins.LICENSE.txt",
         "# Kind n: game category counter -> position pool (own research, scripts/data/collectable_categories.txt)",
         "# Kinds t/j: stunts (stat completionstate), m: meditation spots (stat 0xA74BEE3D), read by the mod (1.7)",
         "# Kinds r/q: robbery locations (stat robbed), r: exact marker, q: name used twice, by position (1.8)",

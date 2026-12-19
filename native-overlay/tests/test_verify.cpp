@@ -1548,6 +1548,76 @@ int main(int argc, char** argv) {
             std::printf("[PASS] Save snapshot replaces decided ticks and keeps unanswered ticks\n");
         }
 
+        {
+            const std::pair<uint32_t, const char*> magazines[] = {
+                {0x5E1FABD5u, "mg:1099442"}, {0x4E590C48u, "mg:1099443"},
+                {0xF288D4ADu, "mg:1099444"}, {0xDDC7AB2Bu, "mg:1099445"},
+                {0xE219F40Fu, "mg:1099440"}, {0xADBF8B5Bu, "mg:1099441"},
+                {0x75E0E07Eu, "mg:1099446"}, {0x143BA13Fu, "mg:1099469"},
+            };
+            for (const auto& [hash, key] : magazines) {
+                const auto* item = items.find(hash);
+                CHECK(item && item->kind == 'c' && item->progressKey == key);
+                lmap::LearnedItems learned;
+                CHECK(learned.add(hash, "mg:1"));
+                lmap::GameSyncResolver magazineResolver;
+                std::vector<std::string> exact;
+                magazineResolver.resolve(items, {hash}, exact, &learned);
+                CHECK(exact.size() == 1 && exact.front() == key);
+                const auto reloaded = magazineResolver.snapshot(items, {{hash, true}}, learned);
+                CHECK(reloaded.size() == 1 && reloaded.at(key));
+            }
+
+            constexpr uint32_t jason = 0xB04BDC3Au;
+            constexpr uint32_t walrus = 0x5E1FABD5u;
+            constexpr uint32_t mutton = 0x4E590C48u;
+            lmap::GameReadPass first, second;
+            first.groups[jason] = {{13, 1}, {{walrus, 1}, {mutton, 0}}, false};
+            second.groups[jason] = {{13, 0}, {{walrus, 0}, {mutton, 0}}, false};
+            lmap::GameAnswers reads = {{walrus, false}, {mutton, false}};
+            second.keepStableNegatives(first, reads);
+            CHECK(reads.empty());  // first pass disagreed
+            first = second;
+            first.groups[jason].failed = true;
+            reads = {{walrus, false}, {mutton, false}};
+            second.keepStableNegatives(first, reads);
+            CHECK(reads.empty());  // a failed read protects the entire game category
+            first = second;
+            reads = {{walrus, false}, {mutton, false}};
+            second.keepStableNegatives(first, reads);
+            CHECK(reads.size() == 2 && !reads.at(walrus) && !reads.at(mutton));
+
+            const auto folder = std::filesystem::temp_directory_path() /
+                                ("blipmap_resync_" + std::to_string(GetCurrentProcessId()));
+            std::filesystem::create_directories(folder);
+            auto data = std::make_unique<lmap::MapDataStore>();
+            data->progressPath = folder / "progress.json";
+            CHECK(data->mapgenie.loadFromJson(assetsDir / "data" / "mapgenie.json", data->progress));
+            lmap::MarkerAnswers burst;
+            for (int id = 1099433; id <= 1099445; ++id) {
+                const auto key = "mg:" + std::to_string(id);
+                data->progress.collected.insert(key);
+                burst.emplace(key, false);
+            }
+            const lmap::MarkerAnswers smallBurst = {
+                {"mg:1099433", false}, {"mg:1099434", false}, {"mg:1099435", false},
+                {"mg:1099446", true},
+            };
+            data->applyGameSnapshot(smallBurst, false);
+            CHECK(data->progress.collected.size() == 14 && data->progress.isCollected("mg:1099433"));
+            burst.emplace("mg:1099446", true);
+            burst.at("mg:1099445") = true;  // still a mass loss, with a nonzero answer in the category
+            CHECK(!lmap::saveGenerationChanged(0, 2));
+            CHECK(!lmap::saveGenerationChanged(2, 2));
+            data->applyGameSnapshot(burst, lmap::saveGenerationChanged(0, 2));
+            CHECK(data->progress.collected.size() == 14);
+            data->applyGameSnapshot(burst, lmap::saveGenerationChanged(2, 3));
+            CHECK(data->progress.collected.size() == 2 && data->progress.isCollected("mg:1099445") &&
+                  data->progress.isCollected("mg:1099446"));
+            std::filesystem::remove_all(folder);
+            std::printf("[PASS] Exact magazine IDs, stable reads, zero-burst protection and save replacement\n");
+        }
+
         // Position pools: the nearest uncollected marker of the pool, never one already collected
         {
             const auto* ahol = items.pool("ahol");

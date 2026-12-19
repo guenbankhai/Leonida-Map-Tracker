@@ -1,0 +1,14 @@
+Licence of the magazine mappings in game_items.txt and scripts/data/magazine_pins.txt
+
+- GTAVIMap by jeanropke, https://jeanropke.github.io/GTAVIMap/
+  supplies the per-item game hashes and marker keys (the map's published
+  save-progress index, assets/gtavi-save-index-C02WuaVC.js, Dec 20, 2026).
+  The style and tattoo points are in data/gtavi/native-style-magazines.json
+  and data/gtavi/native-magazine-collections.json, with English names and
+  hints in locales/en.json.
+- GTAVIMap permits reuse of the data it collects, subject to the rights of
+  the game's owners. Only the relevant data values are used.
+- This project paired the source keys with MapGenie pins using unlock names
+  or the location context from the layer hints and screenshots. The layer
+  XYZ was used to cross-check the joins against the MapGenie coordinates.
+- The generated table is distributed as described in game_items.LICENSE.md.

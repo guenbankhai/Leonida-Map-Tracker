@@ -1,0 +1,47 @@
+# Verified GTAVIMap save-index hash and marker key -> MapGenie ID and title.
+# See assets/data/magazine_pins.LICENSE.txt for the source and join.
+1227A854 jason_style style_magazine_jason_01 mg:1099433 | Jason Hairstyle - Platinum Undercut Mullet
+009A853A jason_style style_magazine_jason_02 mg:1099434 | Jason Hairstyle - Red Braided Cornrows Top Knot
+2F5562AF jason_style style_magazine_jason_03 mg:1099435 | Jason Hairstyle - Green-Red Triangle Buzz Cut
+B3C1EB86 jason_style style_magazine_jason_04 mg:1099436 | Jason Hairstyle - Blonde-Brown Side Part Curtains
+A133C66A jason_style style_magazine_jason_05 mg:1099437 | Jason Hairstyle - Light Blonde Wavy Spikes
+4F74A2ED jason_style style_magazine_jason_06 mg:1099438 | Jason Hairstyle - Rainbow Leopard Buzz Cut
+7CA5FD4F jason_style style_magazine_jason_07 mg:1099439 | Jason Hairstyle - Rose Buzz Cut
+5E1FABD5 jason_style style_magazine_jason_08 mg:1099442 | Facial Hairstyle - Walrus Mustache
+4E590C48 jason_style style_magazine_jason_09 mg:1099443 | Facial Hairstyle - Mutton Chops
+F288D4AD jason_style style_magazine_jason_10 mg:1099444 | Facial Hairstyle - Van Dyke
+DDC7AB2B jason_style style_magazine_jason_11 mg:1099445 | Facial Hairstyle - Lumberjack
+E219F40F jason_style style_magazine_jason_12 mg:1099440 | Facial Hairstyle - Square Goatee
+ADBF8B5B jason_style style_magazine_jason_13 mg:1099441 | Facial Hairstyle - Cowboy Horseshoe Mustache
+11378613 lucia_style style_magazine_lucia_01 mg:1099426 | Lucia Hairstyle - High Bun & MyMy Clip
+DD231E2B lucia_style style_magazine_lucia_02 mg:1099427 | Lucia Hairstyle - Spiky Bun & Framing
+B0E1C5A9 lucia_style style_magazine_lucia_03 mg:1099428 | Lucia Hairstyle - Floral Bun & Wavy Framing
+F9A7D734 lucia_style style_magazine_lucia_04 mg:1099429 | Lucia Hairstyle - Pixie Cut
+0B71FAC8 lucia_style style_magazine_lucia_05 mg:1099430 | Lucia Hairstyle - Rose High Twin Buns
+A7DA339A lucia_style style_magazine_lucia_06 mg:1099431 | Lucia Hairstyle - Ear Web Buzz Cut
+79AC573F lucia_style style_magazine_lucia_07 mg:1099432 | Lucia Hairstyle - Lilac-Brown 90s Beachy Waves
+75E0E07E lucia_style style_magazine_lucia_08 mg:1099446 | Makeup Style - 80s Pop Shimmer
+40F2F6A3 lucia_style style_magazine_lucia_09 mg:1099447 | Makeup Style - Blue Smoky
+1B29AB11 lucia_style style_magazine_lucia_10 mg:1099448 | Makeup Style - Diamond Adorned Pink Cat Eye
+DE373129 lucia_style style_magazine_lucia_11 mg:1099449 | Makeup Style - Orange Purple Neon Cat Eye
+308755CC lucia_style style_magazine_lucia_12 mg:1099450 | Makeup Style - Sunset Blush
+01E9F88E lucia_style style_magazine_lucia_13 mg:1099451 | Makeup Style - Gothic Garnet
+D4281D0B lucia_style style_magazine_lucia_14 mg:1099452 | Makeup Style - Tiger Eyes
+9785A3C7 lucia_style style_magazine_lucia_15 mg:1099453 | Makeup Style - Pop Star
+410B7ADE tattoo tattoo_magazine_backyard_wrestler_belt_luchadora mg:1099463 | Tattoo - Backyard Wrestler Belt & Luchadora
+7810E8E8 tattoo tattoo_magazine_even_death_cant_part_us_one_life_one_love mg:1099467 | Tattoo - Even Death Can't Part Us & One Life, One Love
+5D7EB3C4 tattoo tattoo_magazine_frogswater mg:1099468 | Tattoo - Tee'd Off Dino
+E1D23D95 tattoo tattoo_magazine_gellhorn mg:1099461 | Tattoo - Home Street Home
+981CAA2B tattoo tattoo_magazine_grayson mg:1099457 | Tattoo - Zombie Deer
+1666A6BD tattoo tattoo_magazine_humanatee_seductive_mermaid mg:1099460 | Tattoo - Humanatee & Seductive Mermaid
+8A720ED6 tattoo tattoo_magazine_kelly_river mg:1099458 | Tattoo - The Bridge to Enlightenment
+32B6DE35 tattoo tattoo_magazine_men_from_mars_women_from_venus mg:1099464 | Tattoo - Men from Mars & Women from Venus
+25A44538 tattoo tattoo_magazine_mount_kalaga_national_park mg:1099459 | Tattoo - Graffiti Point
+143BA13F tattoo tattoo_magazine_okchiloha_bay mg:1099469 | Tattoo - Beached Cargo
+DD543371 tattoo tattoo_magazine_permit_keys mg:1099465 | Tattoo - The Freedom Raft
+7B5B708D tattoo tattoo_magazine_port_gellhorn mg:1099454 | Tattoo - Circles of Hell Skull
+33FBE1E7 tattoo tattoo_magazine_sandbars mg:1099462 | Tattoo - Glide or Die Hovercraft
+CF8A97DE tattoo tattoo_magazine_south_west_lummox_county mg:1099466 | Tattoo - Fairyland Forest Gnome
+FBB8F162 tattoo tattoo_magazine_the_tower_tarot_the_high_priestess_tarot mg:1099455 | Tattoo - The Tower Tarot & The High Priestess Tarot
+05FC04C0 tattoo tattoo_magazine_wandering_cowboy_wandering_cowgirl mg:1099470 | Tattoo - Wandering Cowboy & Wandering Cowgirl
+EE0755FF tattoo tattoo_magazine_washington_beach mg:1099456 | Tattoo - Vice City Monster Sculpture

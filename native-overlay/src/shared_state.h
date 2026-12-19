@@ -149,7 +149,7 @@ struct SharedBridge {
     std::mutex foundMtx;
     std::vector<uint32_t> foundHashes;
     std::optional<std::string> syncState;
-    std::optional<GameAnswers> loadSnapshot;
+    std::optional<GameSnapshot> loadSnapshot;
     std::optional<std::vector<ProbeBlip>> loadStockBlips;
     uint64_t finishedLoad = 0;
 
@@ -359,7 +359,7 @@ struct SharedBridge {
         loadStockBlips.reset();
     }
 
-    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot, std::optional<std::vector<ProbeBlip>> stockBlips = std::nullopt) {
+    void finishLoad(uint64_t load, std::optional<GameSnapshot> snapshot, std::optional<std::vector<ProbeBlip>> stockBlips = std::nullopt) {
         std::lock_guard lock(foundMtx);
         finishedLoad = load;
         loadSnapshot = std::move(snapshot);
@@ -368,7 +368,7 @@ struct SharedBridge {
     }
 
     uint64_t takeSyncUpdates(std::vector<uint32_t>& hashes, std::vector<FoundAt>& positions,
-                             std::optional<GameAnswers>& snapshot, std::optional<std::vector<ProbeBlip>>& stockBlips) {
+                             std::optional<GameSnapshot>& snapshot, std::optional<std::vector<ProbeBlip>>& stockBlips) {
         std::lock_guard lock(foundMtx);
         hashes.swap(foundHashes);
         positions.swap(foundAt);

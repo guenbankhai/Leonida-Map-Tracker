@@ -179,8 +179,8 @@ public:
                                  const std::unordered_set<int64_t>* gameDupes = nullptr,
                                  double offsetWx = 0.0, double offsetWy = 0.0) const;
     void uncollectedDiveTreasures(MarkerRef site, std::vector<WorldPoint>& out) const;
+    void applyGameSnapshot(const MarkerAnswers& answers, bool confirmedSwitch);
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
-    void applyGameSnapshot(const MarkerAnswers& answers);
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 
     const Marker* getMarker(const MarkerRef& ref) const;

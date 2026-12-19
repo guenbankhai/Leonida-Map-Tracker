@@ -750,7 +750,7 @@ void OverlayWindow::threadMain() {
             }
             foundHashes.clear();
             foundAt.clear();
-            std::optional<GameAnswers> snapshot;
+            std::optional<GameSnapshot> snapshot;
             std::optional<std::vector<ProbeBlip>> loadBlips;
             const auto load = m_bridge->takeSyncUpdates(foundHashes, foundAt, snapshot, loadBlips);
             if (load != gameLoads) gameSyncResolver = {};
@@ -773,7 +773,8 @@ void OverlayWindow::threadMain() {
                 vh::log("Game pins: %zu duplicates of the game hidden", gameDupes.size());
             }
             if (snapshot && hasGameItems && m_state.cfg.gameSync) {
-                m_state.data.applyGameSnapshot(gameSyncResolver.snapshot(gameItems, *snapshot, learnedItems));
+                m_state.data.applyGameSnapshot(gameSyncResolver.snapshot(gameItems, snapshot->answers, learnedItems),
+                                               snapshot->confirmedSwitch);
             }
             if ((!foundHashes.empty() || !foundAt.empty()) && hasGameItems && m_state.cfg.gameSync) {
                 foundKeys.clear();
