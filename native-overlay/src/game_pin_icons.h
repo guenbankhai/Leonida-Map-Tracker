@@ -55,48 +55,55 @@ public:
     template<class Add, class Restore, class LimitWarning>
     uint32_t acquire(const SharedBridge::PinIcon& icon, Add add, Restore restore, LimitWarning warn) {
         if (icon.slot >= kPinIconSlots) return 0;
-        auto found = m_registered.find(icon.cell);
-        if (m_active[icon.slot]) {
-            return found != m_registered.end() && m_active[icon.slot] == found->second.revision
-                ? found->second.hash : 0;
+        auto& versions = m_registered[icon.slot];
+        const auto found = std::find_if(versions.begin(), versions.end(), [&](const auto& version) {
+            return version.width == icon.width && version.height == icon.height && version.rgba == icon.rgba;
+        });
+        auto& active = m_active[icon.slot];
+        if (active.revision) {
+            return found != versions.end() && active.revision == found->registration.revision ? active.hash : 0;
         }
-        if (found == m_registered.end()) {
+        if (found != versions.end()) {
+            const auto cached = found->registration;
+            if (!restore(cached.revision, cached.hash)) return 0;
+            active = cached;
+        } else {
             if (m_adds >= kPinSpriteAddLimit) {
                 if (!std::exchange(m_warned, true)) warn();
                 return 0;
             }
             const auto result = add();
             if (!result.hash || !result.revision) return 0;
+            versions.push_back({result, icon.width, icon.height, icon.rgba});
+            active = result;
             ++m_adds;
-            m_names.set(icon.slot);
-            found = m_registered.emplace(icon.cell, result).first;
-        } else if (!restore(found->second.revision, found->second.hash)) {
-            return 0;
         }
-        m_active[icon.slot] = found->second.revision;
-        m_hashes[icon.slot] = found->second.hash;
-        return found->second.hash;
+        return active.hash;
     }
 
     template<class Release>
     void release(Release remove) {
-        for (size_t slot = 0; slot < m_active.size(); ++slot) {
-            if (m_active[slot] && remove(m_hashes[slot])) m_active[slot] = 0;
+        for (auto& sprite : m_active) {
+            if (sprite.revision && remove(sprite.hash)) sprite = {};
         }
     }
 
     size_t adds() const { return m_adds; }
-    size_t names() const { return m_names.count(); }
+    size_t names() const {
+        return std::count_if(m_registered.begin(), m_registered.end(), [](const auto& versions) { return !versions.empty(); });
+    }
     size_t active() const {
-        return std::count_if(m_active.begin(), m_active.end(), [](uint32_t revision) { return revision != 0; });
+        return std::count_if(m_active.begin(), m_active.end(), [](const auto& sprite) { return sprite.revision != 0; });
     }
 
 private:
-    // The atlas is decoded once per session, so a cell identifies its image.
-    std::map<std::array<int, 4>, Registration> m_registered;
-    std::array<uint32_t, kPinIconSlots> m_active{};
-    std::array<uint32_t, kPinIconSlots> m_hashes{};
-    std::bitset<kPinIconSlots> m_names;
+    struct SpriteVersion {
+        Registration registration;
+        int width, height;
+        std::vector<uint8_t> rgba;
+    };
+    std::array<std::vector<SpriteVersion>, kPinIconSlots> m_registered;
+    std::array<Registration, kPinIconSlots> m_active{};
     size_t m_adds = 0;
     bool m_warned = false;
 };

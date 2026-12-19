@@ -2379,6 +2379,8 @@ int main(int argc, char** argv) {
 
         auto spriteCache = std::make_unique<PinSpriteCache>();
         SharedBridge::PinIcon icon;
+        icon.width = icon.height = 1;
+        icon.rgba = {0, 0, 0, 255};
         uint32_t addedSprites = 0;
         size_t restoredSprites = 0, warnings = 0, releasedSprites = 0;
         const auto addSprite = [&] { return PinSpriteCache::Registration{42, ++addedSprites}; };
@@ -2395,6 +2397,7 @@ int main(int argc, char** argv) {
             });
         };
         CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        icon.cell[0] = 1;  // same name and pixels, from a different atlas cell
         CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
         CHECK(addedSprites == 1 && restoredSprites == 0 && spriteCache->active() == 1);
         releaseSprites();
@@ -2403,15 +2406,15 @@ int main(int argc, char** argv) {
         CHECK(addedSprites == 1 && restoredSprites == 1);
         for (int cell = 1; cell < static_cast<int>(kPinSpriteAddLimit); ++cell) {
             releaseSprites();
-            icon.cell[0] = cell;
+            icon.rgba[0] = static_cast<uint8_t>(cell);
             CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
         }
         releaseSprites();
-        icon.cell[0]++;
+        icon.rgba[1] = 1;
         CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 0);
         CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 0);
         CHECK(warnings == 1 && addedSprites == 256 && spriteCache->adds() == 256);
-        icon.cell[0] = 0;
+        icon.rgba = {0, 0, 0, 255};
         CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
         CHECK(restoredSprites == 2 && addedSprites == 256);
 
