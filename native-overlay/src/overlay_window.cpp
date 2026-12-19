@@ -589,7 +589,6 @@ void OverlayWindow::threadMain() {
         m_bridge->gameItems = items;
         for (const auto& entry : blipTypes) m_bridge->stockSprites.insert(entry.first);
         m_bridge->activePinMode.store(m_state.cfg.overlayEnabled ? m_state.cfg.pinMode : -1, std::memory_order_release);
-        m_bridge->targetMarkerEnabled.store(m_state.cfg.targetMarker && m_state.cfg.overlayEnabled);
         m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled);
         m_bridge->startupReady.store(true, std::memory_order_release);
     }
@@ -665,7 +664,7 @@ void OverlayWindow::threadMain() {
     bool targetPickDirty = true;
     double perfReportSec = 0.0;
     TargetWaypoint lastTargetWaypoint;
-    std::optional<TargetMarkerWorld> publishedTarget;
+    TargetMarkersWorld targetWorld;
     uint64_t targetRevision = 0;
     int targetPinMode = -1;
     AutoSyncDelay autoSync;
@@ -863,37 +862,43 @@ void OverlayWindow::threadMain() {
 
         PlayerTelemetry tel = m_bridge ? m_bridge->readTelemetry() : PlayerTelemetry{};
         if (m_bridge) {
-            const bool enabled = m_state.cfg.targetMarker && m_state.cfg.overlayEnabled;
-            m_bridge->targetMarkerEnabled.store(enabled, std::memory_order_relaxed);
-            std::optional<TargetMarkerWorld> world;
             auto& selected = m_state.waypointTarget;
-            if (!enabled || m_state.nativeMap.active || !tel.waypoint.active) {
+            if (!m_state.cfg.overlayEnabled || mapOpen || !tel.waypoint.active ||
+                tel.waypointMapClose != m_bridge->nativeMapCloses.load(std::memory_order_acquire)) {
+                if (targetWorld.waypoint.active) {
+                    targetWorld = {};
+                    targetRevision = m_bridge->setTargetMarkers(targetWorld);
+                }
                 selected = {};
                 targetPickDirty = true;
-            } else {
-                if (targetPickDirty || lastTargetWaypoint != tel.waypoint || targetPinMode != m_state.cfg.pinMode ||
-                    seenFilters != m_state.data.filtersRevision || seenConfig != m_state.configRevision ||
-                    seenCollected != m_state.data.collectedRevision) {
-                    lastTargetWaypoint = tel.waypoint;
-                    targetPinMode = m_state.cfg.pinMode;
-                    targetPickDirty = false;
-                    selected = m_state.data.pickWaypointTarget(tel.waypoint.x, tel.waypoint.y,
-                                                               targetPinMode, &gameDupes,
-                                                               m_state.cfg.offsetWx, m_state.cfg.offsetWy);
-                }
+            } else if (targetPickDirty || lastTargetWaypoint != tel.waypoint || targetPinMode != m_state.cfg.pinMode ||
+                       seenFilters != m_state.data.filtersRevision || seenConfig != m_state.configRevision ||
+                       seenCollected != m_state.data.collectedRevision) {
+                lastTargetWaypoint = tel.waypoint;
+                targetPinMode = m_state.cfg.pinMode;
+                targetPickDirty = false;
+                selected = m_state.data.pickWaypointTarget(tel.waypoint.x, tel.waypoint.y,
+                                                           targetPinMode, &gameDupes,
+                                                           m_state.cfg.offsetWx, m_state.cfg.offsetWy);
+                targetWorld.waypoint = tel.waypoint;
+                targetWorld.marker.reset();
+                m_state.data.uncollectedDiveTreasures(selected, targetWorld.treasures);
                 const Marker* marker = m_state.data.getMarker(selected);
-                const Category* category = m_state.data.getCategory(selected);
-                if (marker && !marker->collectedCached && category && category->enabled) {
+                if (marker && m_state.cfg.targetMarker) {
                     double wx, wy;
                     m_state.markerWorldPos(*marker, wx, wy);
-                    world = TargetMarkerWorld{wx, wy, marker->wz, tel.waypoint};
+                    targetWorld.marker = TargetMarkerWorld{wx, wy, marker->wz};
                 }
+                targetRevision = m_bridge->setTargetMarkers(targetWorld);
             }
-            if (world != publishedTarget) {
-                publishedTarget = world;
-                targetRevision = m_bridge->setTargetMarker(world);
+            m_state.targetMarkerScreen = targetWorld.marker && tel.targetMarker.revision == targetRevision
+                ? tel.targetMarker : TargetMarkerScreen{};
+            if (!targetWorld.treasures.empty() && !tel.treasureMarkers.empty() &&
+                tel.treasureMarkers.front().revision == targetRevision) {
+                m_state.treasureMarkerScreens = std::move(tel.treasureMarkers);
+            } else {
+                m_state.treasureMarkerScreens.clear();
             }
-            m_state.targetMarkerScreen = world && tel.targetMarker.revision == targetRevision ? tel.targetMarker : TargetMarkerScreen{};
         }
         m_screenFaded = tel.screenFadedOut;
         const bool pictureBeforeInput = overlayHasPicture(m_state, m_screenFaded);

@@ -40,6 +40,9 @@ std::string MapDataStore::toLowerAscii(const std::string& s) {
 }
 
 namespace {
+constexpr auto kDiveTreasureCategory = "Kenton's Treasure";
+constexpr auto kDiveSiteCategory = "Shipwreck";
+
 bool containsAny(const std::string& hay, std::initializer_list<const char*> needles) {
     for (const char* n : needles) {
         if (hay.find(n) != std::string::npos) return true;
@@ -361,10 +364,55 @@ bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     }
     const bool loaded = mapgenie.loadFromJson(baseDir / "data" / "mapgenie.json", progress);
     m_keyIndex.clear();
+    loadDiveTreasures(baseDir / "data" / "dive_treasures.txt");
     vh::log("Pin modes: %d categories", loadPinModes(baseDir / "data" / "pin_modes.txt"));
     filtersPath = baseDir / "filters.txt";
     if (loadFilters(filtersPath)) vh::log("Filters restored from filters.txt");
     return loaded;
+}
+
+void MapDataStore::loadDiveTreasures(const std::filesystem::path& path) {
+    m_diveTreasures.clear();
+    std::ifstream file(path);
+    if (!file) return;
+    ensureKeyIndex();
+    std::unordered_set<int> assigned;
+    for (std::string line; std::getline(file, line); ) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream words(line);
+        words.imbue(std::locale::classic());
+        std::string siteKey, childKey, xToken;
+        if (!(words >> siteKey >> childKey)) continue;
+        const auto site = m_keyIndex.find(siteKey);
+        const auto child = m_keyIndex.find(childKey);
+        if (site == m_keyIndex.end() || child == m_keyIndex.end()) continue;
+        const auto* siteCategory = getCategory(site->second);
+        const auto* childCategory = getCategory(child->second);
+        if (!siteCategory || siteCategory->name != kDiveSiteCategory ||
+            !childCategory || childCategory->name != kDiveTreasureCategory) continue;
+
+        std::optional<WorldPoint> position;
+        if (words >> xToken) {
+            std::istringstream xWord(xToken);
+            xWord.imbue(std::locale::classic());
+            WorldPoint point;
+            std::string source;
+            if (!(xWord >> point.x) || !xWord.eof() || !(words >> point.y >> point.z >> source) ||
+                !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) continue;
+            position = point;
+        }
+        if (assigned.insert(child->second.index).second)
+            m_diveTreasures[site->second.index].push_back({child->second, position});
+    }
+}
+
+void MapDataStore::uncollectedDiveTreasures(MarkerRef site, std::vector<WorldPoint>& out) const {
+    out.clear();
+    const auto found = m_diveTreasures.find(site.index);
+    if (found == m_diveTreasures.end()) return;
+    for (const auto& treasure : found->second) {
+        if (treasure.position && !isCollected(treasure.child)) out.push_back(*treasure.position);
+    }
 }
 
 bool MapDataStore::loadFilters(const std::filesystem::path& path) {
@@ -581,6 +629,7 @@ void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
         const Marker& m = mapgenie.markers[idx];
         if (m.catIndex < 0 || m.catIndex >= static_cast<int>(mapgenie.categories.size())) continue;
         const Category& cat = mapgenie.categories[m.catIndex];
+        if (cat.name == kDiveTreasureCategory) continue;
         if (pinMode >= 0 && cat.pinMode != pinMode) continue;
         const bool filtered = !cat.enabled || (m.collectedCached && !withCollected);
         const bool duplicate = !filtered && Config::usesStockBlipDupes(pinMode) && gameDupes && gameDupes->contains(m.id);

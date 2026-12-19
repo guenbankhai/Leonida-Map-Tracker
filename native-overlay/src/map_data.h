@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <vector>
 #include "config.h"
+#include "coords.h"
 #include "game_sync.h"
 
 namespace lmap {
@@ -177,6 +178,7 @@ public:
     MarkerRef pickWaypointTarget(double wx, double wy, int pinMode,
                                  const std::unordered_set<int64_t>* gameDupes = nullptr,
                                  double offsetWx = 0.0, double offsetWy = 0.0) const;
+    void uncollectedDiveTreasures(MarkerRef site, std::vector<WorldPoint>& out) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     void applyGameSnapshot(const MarkerAnswers& answers);
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
@@ -195,6 +197,12 @@ private:
     bool m_filtersLocked = false;
     std::vector<std::string> m_otherFilterRows;
     std::unordered_map<std::string, MarkerRef> m_keyIndex;  // built on first use
+    struct DiveTreasure {
+        MarkerRef child;
+        std::optional<WorldPoint> position;
+    };
+    std::unordered_map<int, std::vector<DiveTreasure>> m_diveTreasures;
+    void loadDiveTreasures(const std::filesystem::path& path);
     void ensureKeyIndex();
 };
 

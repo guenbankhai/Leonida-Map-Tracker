@@ -13,6 +13,7 @@
 #include <vector>
 #include "blip_probe.h"
 #include "config.h"
+#include "coords.h"
 #include "event_work.h"
 #include "perf_log.h"
 #include "game_sync.h"
@@ -29,8 +30,14 @@ struct TargetWaypoint {
 struct TargetMarkerWorld {
     double x = 0.0, y = 0.0;
     std::optional<double> z;
-    TargetWaypoint waypoint;
     bool operator==(const TargetMarkerWorld&) const = default;
+};
+
+struct TargetMarkersWorld {
+    TargetWaypoint waypoint;
+    std::optional<TargetMarkerWorld> marker;
+    std::vector<WorldPoint> treasures;
+    bool operator==(const TargetMarkersWorld&) const = default;
 };
 
 struct TargetMarkerScreen {
@@ -48,7 +55,9 @@ struct PlayerTelemetry {
     double wz = 0.0;
     bool screenFadedOut = false;
     TargetWaypoint waypoint;
+    uint64_t waypointMapClose = 0;
     TargetMarkerScreen targetMarker;
+    std::vector<TargetMarkerScreen> treasureMarkers;
 };
 
 struct TeleportRequest {
@@ -83,25 +92,25 @@ struct SharedBridge {
     std::mutex telemetryMtx;
     PlayerTelemetry telemetry;
 
-    std::atomic<bool> targetMarkerEnabled{false};
     std::mutex targetMarkerMtx;
-    std::optional<TargetMarkerWorld> targetMarker;
+    TargetMarkersWorld targetMarkers;
     uint64_t targetMarkerRevision = 0;
 
-    uint64_t setTargetMarker(std::optional<TargetMarkerWorld> marker) {
+    uint64_t setTargetMarkers(const TargetMarkersWorld& markers) {
         std::lock_guard<std::mutex> lock(targetMarkerMtx);
-        if (targetMarker != marker) {
-            targetMarker = marker;
-            targetWorldAvailable.store(marker.has_value(), std::memory_order_relaxed);
+        if (targetMarkers != markers) {
+            targetMarkers = markers;
+            targetWorldAvailable.store(markers.marker.has_value() || !markers.treasures.empty(),
+                                       std::memory_order_relaxed);
             ++targetMarkerRevision;
         }
         return targetMarkerRevision;
     }
 
-    std::optional<TargetMarkerWorld> readTargetMarker(uint64_t& revision) {
+    TargetMarkersWorld readTargetMarkers(uint64_t& revision) {
         std::lock_guard<std::mutex> lock(targetMarkerMtx);
         revision = targetMarkerRevision;
-        return targetMarker;
+        return targetMarkers;
     }
 
     std::mutex tpMtx;
@@ -376,6 +385,7 @@ struct SharedBridge {
     void clearTargetTelemetry() {
         std::lock_guard<std::mutex> lock(telemetryMtx);
         telemetry.targetMarker = {};
+        telemetry.treasureMarkers.clear();
     }
 
     PlayerTelemetry readTelemetry() {

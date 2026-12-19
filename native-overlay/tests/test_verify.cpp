@@ -1092,6 +1092,43 @@ int main(int argc, char** argv) {
     CHECK(st.data.loadAll(assetsDir));
     CHECK(st.data.mapgenie.markers.size() > 4000);
     {
+        auto data = std::make_unique<lmap::MapDataStore>();
+        CHECK(data->loadAll(assetsDir));
+        data->mapgenie.setAllCategories(true);
+        std::vector<lmap::MapDataStore::NearbyMarker> candidates;
+        for (int mode = -1; mode < lmap::Config::kPinModes; ++mode) {
+            for (bool dim : {false, true}) {
+                data->nearestUncollected(0.0, 0.0, 1.0e7, data->mapgenie.markers.size(), candidates, dim, mode);
+                for (const auto& pin : candidates) CHECK(pin.category && pin.category->id != 29149);
+            }
+        }
+
+        unsigned sites = 0;
+        std::vector<lmap::WorldPoint> markers;
+        constexpr size_t counts[] = {5, 7, 6, 6, 6, 0, 5, 6};
+        for (const auto& site : data->mapgenie.markers) {
+            if (site.catId != 29148) continue;
+            CHECK(!site.positionOverridden && !site.wz);
+            const auto ref = data->pickWaypointTarget(site.wx, site.wy, 1);
+            CHECK(data->getMarker(ref) == &site);
+            CHECK(site.id >= 1098975 && site.id <= 1098982);
+            data->uncollectedDiveTreasures(ref, markers);
+            CHECK(markers.size() == counts[site.id - 1098975]);
+            ++sites;
+            if (site.id == 1098975) {
+                const lmap::WorldPoint snuffBox{-3251.557373046875, -7489.97119140625, -10.930463790893555};
+                CHECK(std::find(markers.begin(), markers.end(), snuffBox) != markers.end());
+                CHECK(data->markCollectedKeys({"mg:1098837"}, false) == 1);
+                data->uncollectedDiveTreasures(ref, markers);
+                CHECK(markers.size() == 4 && std::find(markers.begin(), markers.end(), snuffBox) == markers.end());
+            }
+        }
+        CHECK(sites == 8);
+        data->uncollectedDiveTreasures({}, markers);
+        CHECK(markers.empty());
+        std::printf("[PASS] Dive sites: exact treasure targets skip collected items and never become pin candidates\n");
+    }
+    {
         // Game pins: one pin mode shown at a time (data/pin_modes.txt), every MapGenie category in one
         auto& mg = st.data.mapgenie;
         int cats[lmap::Config::kPinModes] = {}, markers[lmap::Config::kPinModes] = {};
@@ -1118,7 +1155,7 @@ int main(int argc, char** argv) {
         mg.setAllCategories(true);
         std::vector<lmap::MapDataStore::NearbyMarker> inMode;
         st.data.nearestUncollected(0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
-        CHECK(inMode.size() == 1651);
+        CHECK(inMode.size() == 1606);
         for (const auto& n : inMode) CHECK(n.category && n.category->pinMode == 1);
 
         std::ifstream reviewedTypes(assetsDir / "data" / "game_blip_types.txt");
@@ -2441,6 +2478,13 @@ int main(int argc, char** argv) {
         CHECK(ask() && !ask());
         st.targetMarkerScreen.x = 0.6f;
         CHECK(ask() && !ask());
+        st.targetMarkerScreen = {};
+        st.treasureMarkerScreens = {{2, 0.3f, 0.5f, 33.0f, true}};
+        CHECK(lmap::overlayHasPicture(st) && ask() && !ask());
+        st.treasureMarkerScreens[0].y = 0.6f;
+        CHECK(ask() && !ask());
+        st.treasureMarkerScreens.clear();
+        CHECK(!lmap::overlayHasPicture(st) && ask() && !ask());
         st.cfg = oldCfg;
         st.nativeMap = oldMap;
         st.targetMarkerScreen = oldTarget;

@@ -161,8 +161,18 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
                 mark(st.nativeMap.targetX, st.nativeMap.targetY, 0xFF2BD6, 6.0f);
             }
         }
-        if (!st.nativeMap.active && !st.menuOpen && st.targetMarkerScreen.visible) {
-            renderTargetMarker(dc, st, icons);
+        if (!st.nativeMap.active && !st.menuOpen) {
+            if (st.targetMarkerScreen.visible) renderTargetMarker(dc, st, icons);
+            const float scale = st.viewH / pin_look::referenceHeight;
+            for (const auto& treasure : st.treasureMarkerScreens) {
+                const auto center = D2D1::Point2F(treasure.x * st.viewW, treasure.y * st.viewH);
+                const auto ring = D2D1::Ellipse(center, 10.0f * scale, 10.0f * scale);
+                m_brush->SetColor(raw(pin_look::panel, pin_look::panelAlpha));
+                dc->FillEllipse(ring, m_brush.Get());
+                m_brush->SetColor(raw(0xFFD36A));
+                dc->DrawEllipse(ring, m_brush.Get(), scale);
+                dc->FillEllipse(D2D1::Ellipse(center, 3.0f * scale, 3.0f * scale), m_brush.Get());
+            }
         }
 
         if (st.cfg.pinInfo == PinInfo::Full && st.nativeMap.active && st.cfg.overlayEnabled && !st.menuOpen) {

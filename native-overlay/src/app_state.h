@@ -120,6 +120,7 @@ struct OverlayAppState {
 
     MarkerRef waypointTarget;
     TargetMarkerScreen targetMarkerScreen;
+    std::vector<TargetMarkerScreen> treasureMarkerScreens;
 
     void markerWorldPos(const Marker& m, double& wx, double& wy) const {
         wx = m.wx + (m.positionOverridden ? 0.0 : cfg.offsetWx);

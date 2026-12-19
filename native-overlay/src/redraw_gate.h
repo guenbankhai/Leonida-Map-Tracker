@@ -8,7 +8,7 @@ namespace lmap {
 inline bool overlayHasPicture(const OverlayAppState& st, bool faded = false) {
     if (st.menuOpen) return true;
     if (faded) return false;
-    if (!st.nativeMap.active) return st.targetMarkerScreen.visible;
+    if (!st.nativeMap.active) return st.targetMarkerScreen.visible || !st.treasureMarkerScreens.empty();
     return st.cfg.cursorProbe > 0 || (st.cfg.overlayEnabled && st.cfg.pinInfo == PinInfo::Full &&
                                       st.hoveredMarker.valid());
 }
@@ -38,6 +38,10 @@ public:
             next.probeY = st.nativeMap.targetY;
         }
         if (!next.menu && !tel.screenFadedOut) {
+            if (!st.nativeMap.active) {
+                for (const auto& treasure : st.treasureMarkerScreens)
+                    next.treasures.emplace_back(treasure.x, treasure.y);
+            }
             if (!st.nativeMap.active && st.targetMarkerScreen.visible) {
                 next.marker = true;
                 next.markerX = st.targetMarkerScreen.x;
@@ -84,6 +88,7 @@ private:
         MarkerRef hovered{};
         double probeX = 0.0, probeY = 0.0, popupDistance = -1.0;
         std::string language;
+        std::vector<std::pair<float, float>> treasures;
 
         bool operator==(const Picture& o) const {
             return viewW == o.viewW && viewH == o.viewH && menu == o.menu && mapOpen == o.mapOpen && faded == o.faded &&
@@ -94,7 +99,7 @@ private:
                    markerMeters == o.markerMeters && markerRevision == o.markerRevision &&
                    hovered == o.hovered && popupX == o.popupX && popupY == o.popupY && language == o.language &&
                    collected == o.collected && teleportKey == o.teleportKey && popupKm == o.popupKm &&
-                   popupDistance == o.popupDistance;
+                   popupDistance == o.popupDistance && treasures == o.treasures;
         }
     };
     Picture m_last;

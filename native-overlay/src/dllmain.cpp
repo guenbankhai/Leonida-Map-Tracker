@@ -450,77 +450,91 @@ constexpr uint32_t kFowArea = 0x36548962u;
 
 class TargetMarkerTracker {
 public:
-    bool update(lmap::SharedBridge& bridge, lmap::PlayerTelemetry& tel, bool waypointEvent) {
+    bool update(lmap::SharedBridge& bridge, lmap::PlayerTelemetry& tel, bool waypointEvent, uint64_t mapCloses) {
         using namespace vh::natives;
         tel.targetMarker = {};
+        tel.treasureMarkers.clear();
         if (!m_available || !tel.valid || tel.screenFadedOut) return false;
         const auto now = GetTickCount64();
-        if (waypointEvent) {
-            m_groundDue = 0;
-            m_ground.reset();
+        uint64_t revision = 0;
+        const auto targets = bridge.readTargetMarkers(revision);
+        const bool refreshDive = !targets.treasures.empty() && now >= m_waypointDue;
+        if (waypointEvent || refreshDive) {
+            m_waypointDue = now + 250;
+            const auto previous = m_waypoint;
             m_waypoint = {};
             if (isWaypointActive()) {
                 const auto pos = getWaypointCoords();
                 if (std::isfinite(pos.x) && std::isfinite(pos.y)) m_waypoint = {pos.x, pos.y, true};
             }
+            if (waypointEvent || previous != m_waypoint) {
+                m_groundDue = 0;
+            }
+            if (waypointEvent) tel.waypointMapClose = mapCloses;
         }
         tel.waypoint = m_waypoint;
-        if (!bridge.targetMarkerEnabled.load(std::memory_order_relaxed) || !m_waypoint.active) return false;
-
-        uint64_t revision = 0;
-        const auto target = bridge.readTargetMarker(revision);
-        if (!target || target->waypoint != m_waypoint) return false;
+        if (!m_waypoint.active || targets.waypoint != m_waypoint || tel.waypointMapClose != mapCloses) return false;
         if (m_revision != revision) {
             m_revision = revision;
             m_groundDue = 0;
-            m_ground.reset();
         }
 
-        constexpr double range = 150.0;
-        const double horizontal = std::hypot(target->x - tel.wx, target->y - tel.wy);
-        if (horizontal > range) return false;
-
-        vh::Vector3 world{static_cast<float>(target->x), static_cast<float>(target->y), 0.0f};
-        if (target->z) {
-            world.z = static_cast<float>(*target->z);
-        } else {
-            if (now >= m_groundDue) {
-                m_groundDue = now + 1000;
-                m_ground.reset();
-                if (m_hasGround && std::isfinite(tel.wz)) {
-                    for (float lift : {2.0f, 15.0f, 45.0f}) {
-                        world.z = static_cast<float>(tel.wz) + lift;
-                        float z = 0.0f;
-                        if (getGroundZAndNormal(world, &z, nullptr) && std::isfinite(z)) {
-                            m_ground = z;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!m_ground) return true;
-            world.z = *m_ground;
-            return true;
+        bool nearby = false;
+        if (targets.marker) nearby = projectTarget(*targets.marker, tel, now, revision);
+        for (const auto& treasure : targets.treasures) {
+            const double horizontal = std::hypot(treasure.x - tel.wx, treasure.y - tel.wy);
+            lmap::TargetMarkerScreen screen;
+            nearby |= project(treasure.x, treasure.y, treasure.z, horizontal, tel.wz, revision, screen);
+            if (screen.visible) tel.treasureMarkers.push_back(screen);
+        }
+        return nearby;
     }
 
-        const double distance = std::hypot(horizontal, world.z - tel.wz);
-        if (!std::isfinite(distance) || distance > range) return false;
-        float x = -1.0f, y = -1.0f;
-        if (getScreenCoordFromWorldCoord(world, &x, &y) && x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f) {
-            tel.targetMarker = {revision, x, y, static_cast<float>(distance), true};
+private:
+    static constexpr double kRange = 150.0;
+
+    bool projectTarget(const lmap::TargetMarkerWorld& target, lmap::PlayerTelemetry& tel,
+                       ULONGLONG now, uint64_t revision) {
+        const double horizontal = std::hypot(target.x - tel.wx, target.y - tel.wy);
+        if (horizontal > kRange) return false;
+        if (target.z) return project(target.x, target.y, *target.z, horizontal, tel.wz, revision, tel.targetMarker);
+
+        if (now >= m_groundDue) {
+            m_groundDue = now + 1000;
+            if (m_hasGround && std::isfinite(tel.wz)) {
+                vh::Vector3 world{static_cast<float>(target.x), static_cast<float>(target.y), 0.0f};
+                for (float lift : {2.0f, 15.0f, 45.0f}) {
+                    world.z = static_cast<float>(tel.wz) + lift;
+                    float z = 0.0f;
+                    if (vh::natives::getGroundZAndNormal(world, &z, nullptr) && std::isfinite(z)) break;
+                }
+            }
         }
         return true;
     }
 
-private:
+    static bool project(double wx, double wy, double wz, double horizontal, double playerZ,
+                        uint64_t revision, lmap::TargetMarkerScreen& screen) {
+        if (horizontal > kRange) return false;
+        const vh::Vector3 world{static_cast<float>(wx), static_cast<float>(wy), static_cast<float>(wz)};
+        const double distance = std::hypot(horizontal, world.z - playerZ);
+        if (!std::isfinite(distance) || distance > kRange) return false;
+        float x = -1.0f, y = -1.0f;
+        if (vh::natives::getScreenCoordFromWorldCoord(world, &x, &y) &&
+            x >= 0.0f && x <= 1.0f && y >= 0.0f && y <= 1.0f) {
+            screen = {revision, x, y, static_cast<float>(distance), true};
+        }
+        return true;
+    }
+
     const bool m_available = vh::nativeAvailable(vh::natives::ID_IS_WAYPOINT_ACTIVE) &&
                              vh::nativeAvailable(vh::natives::ID_GET_WAYPOINT_COORDS) &&
                              vh::nativeAvailable(vh::natives::ID_GET_SCREEN_COORD_FROM_WORLD_COORD);
     const bool m_hasGround = vh::nativeAvailable(vh::natives::ID_GET_GROUND_Z_AND_NORMAL);
     ULONGLONG m_groundDue = 0;
+    ULONGLONG m_waypointDue = 0;
     uint64_t m_revision = 0;
     lmap::TargetWaypoint m_waypoint;
-    std::optional<float> m_ground;
 };
 
 std::string sampleFowProbe(const lmap::PlayerTelemetry& tel, size_t index) {
@@ -1018,8 +1032,9 @@ void scriptMain() {
             if (!teleport.active()) g_bridge.finishTeleport();
         }
         if (teleport.active()) {
-            if (tel.targetMarker.visible) {
+            if (tel.targetMarker.visible || !tel.treasureMarkers.empty()) {
                 tel.targetMarker = {};
+                tel.treasureMarkers.clear();
                 g_bridge.clearTargetTelemetry();
             }
             waitForTick();
@@ -1116,6 +1131,7 @@ void scriptMain() {
                 pedValidTicks = 0;
                 tel.valid = false;
                 tel.targetMarker = {};
+                tel.treasureMarkers.clear();
                 g_bridge.updateTelemetry(tel);
             }
         }
@@ -1179,7 +1195,7 @@ void scriptMain() {
                     static_cast<unsigned long long>(saveGeneration), loadSource);
         }
         if (waypointEvent || targetSample) {
-            targetNearby = targetMarker.update(g_bridge, tel, waypointEvent);
+            targetNearby = targetMarker.update(g_bridge, tel, waypointEvent, mapCloses);
             nextTargetSample = nowMs + 100;
         }
         if (needPosition || waypointEvent) g_bridge.updateTelemetry(tel);
