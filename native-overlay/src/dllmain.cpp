@@ -965,10 +965,11 @@ void scriptMain() {
             uint64_t generation = 0;
             uint32_t size = 0;
             int32_t present = -1;
-            generationAvailable = saveDataGet(saveDataContext, "blipmap_generation", &generation, savePayload.data(),
-                static_cast<uint32_t>(savePayload.size()), &size, &present) == VISE_OK;
-            if (generationAvailable) {
-                checkedGeneration = true;
+            const auto status = saveDataGet(saveDataContext, "blipmap_generation", &generation, savePayload.data(),
+                static_cast<uint32_t>(savePayload.size()), &size, &present);
+            if (status == VISE_ERR_UNAVAILABLE) generationAvailable = false;
+            if (status == VISE_OK) {
+                generationAvailable = checkedGeneration = true;
                 if (generation != saveGeneration) {
                     restartSync("vise");
                     pedValidTicks = 0;
