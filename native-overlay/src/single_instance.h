@@ -46,7 +46,7 @@ public:
 
 private:
     static const wchar_t* objectName(const wchar_t* what, wchar_t (&out)[64]) {
-        std::swprintf(out, 64, L"Local\\LeonidaMapTracker-%lu-%ls", GetCurrentProcessId(), what);
+        std::swprintf(out, 64, L"Local\\BlipMap-%lu-%ls", GetCurrentProcessId(), what);
         return out;
     }
 

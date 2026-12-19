@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Syncs the MapGenie data and icon atlas for the Leonida map mod.
+Syncs the MapGenie data and icon atlas for BlipMap.
 Fetches the yellow box positions from Gamersky.
 
 Usage:
@@ -234,7 +234,8 @@ def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "assets"))
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "assets"),
+                    help="asset directory, or the installed BlipMap directory")
     args = ap.parse_args()
 
     out_dir = Path(args.out)
@@ -244,7 +245,7 @@ def main():
     boxes = fetch_yellow_box_positions(cal)
     sync_mapgenie(out_dir, cal)
     add_yellow_boxes(out_dir / "data", boxes)
-    print("All LeonidaMap assets synced successfully!")
+    print("All BlipMap assets synced successfully!")
 
 
 if __name__ == "__main__":

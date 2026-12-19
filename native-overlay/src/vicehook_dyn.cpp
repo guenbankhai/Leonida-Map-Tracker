@@ -47,7 +47,7 @@ bool resolveViceHook() {
 
 void log(const char* fmt, ...) {
     char buf[1024];
-    int n = std::snprintf(buf, sizeof(buf), "[LeonidaMap] ");
+    int n = std::snprintf(buf, sizeof(buf), "[BlipMap] ");
     if (n < 0) n = 0;
     va_list args;
     va_start(args, fmt);

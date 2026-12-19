@@ -1,7 +1,7 @@
 # Fallback for game pins without a custom MapGenie sprite.
 # One rule per line: <style> <sprite or -> <MapGenie category or group name>
 # A category rule wins over the group rule. Otherwise the pin uses the default
-# style from minimap_blip_style in LeonidaNativeMap.ini and its built-in icon.
+# style from minimap_blip_style in BlipMap.ini and its built-in icon.
 
 # Exact icons
 blip_style_pickup_weapon blip_weapon_pistol Unique Weapon Variant

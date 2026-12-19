@@ -1,11 +1,11 @@
-# LeonidaNativeMap interface texts. Reference file: translators start from a copy of it (see TRADUIRE.md).
+# BlipMap interface texts. Reference file: translators start from a copy of it (see TRADUIRE.md).
 @name = English
 @locale = en-US
 input.collected = "✓ Collected: "
 input.unmarked = "Unmarked: "
 language.short = EN
 teleport.failed = No ground found there: you are back where you were
-teleport.not_ready = LeonidaNativeMap: Cannot teleport (player ped not ready)
+teleport.not_ready = BlipMap: Cannot teleport (player ped not ready)
 ui.auto_sync_delay = Automatic Sync Delay
 ui.collect_sound = Sound When Collected
 ui.motion_sync_delay = Motion Sync Delay ([ / ])

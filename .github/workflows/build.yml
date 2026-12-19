@@ -7,11 +7,13 @@ on:
     paths:
       - "native-overlay/**"
       - "assets/**"
+      - "CMakeLists.txt"
       - ".github/workflows/build.yml"
   push:
     paths:
       - "native-overlay/**"
       - "assets/**"
+      - "CMakeLists.txt"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -34,7 +36,7 @@ jobs:
           set "SRC=..\native-overlay\src"
           set "FLAGS=/nologo /std:c++20 /utf-8 /EHsc /MT /O2 /W4 /wd4100 /wd4244 /wd4267 /wd4996 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I..\native-overlay\third_party\vise"
           set "LIBS=user32.lib gdi32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib winmm.lib shell32.lib ole32.lib"
-          cl %FLAGS% /LD "%SRC%\dllmain.cpp" "%SRC%\vicehook_dyn.cpp" "%SRC%\native_map_cam.cpp" "%SRC%\config.cpp" "%SRC%\map_data.cpp" "%SRC%\game_sync.cpp" "%SRC%\ui_strings.cpp" "%SRC%\tile_manager.cpp" "%SRC%\input_controller.cpp" "%SRC%\ui_renderer.cpp" "%SRC%\overlay_window.cpp" /link /OUT:LeonidaNativeMap.asi %LIBS% || exit /b 1
+          cl %FLAGS% /LD "%SRC%\dllmain.cpp" "%SRC%\vicehook_dyn.cpp" "%SRC%\native_map_cam.cpp" "%SRC%\config.cpp" "%SRC%\map_data.cpp" "%SRC%\game_sync.cpp" "%SRC%\ui_strings.cpp" "%SRC%\tile_manager.cpp" "%SRC%\input_controller.cpp" "%SRC%\ui_renderer.cpp" "%SRC%\overlay_window.cpp" /link /OUT:BlipMap.asi %LIBS% || exit /b 1
           cl %FLAGS% "..\native-overlay\tests\test_verify.cpp" vicehook_dyn.obj native_map_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj /Fe:leonida_native_verify.exe /link %LIBS% || exit /b 1
           cl %FLAGS% "..\native-overlay\tests\test_no_graphics.cpp" vicehook_dyn.obj native_map_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj overlay_window.obj /Fe:leonida_no_graphics_verify.exe /link %LIBS% || exit /b 1
 
@@ -45,17 +47,28 @@ jobs:
           leonida_native_verify.exe ..\assets || exit /b 1
           leonida_no_graphics_verify.exe ..\assets || exit /b 1
 
+      - name: Verify the CMake BlipMap target
+        shell: pwsh
+        run: |
+          cmake -S . -B build/cmake -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/cmake --config Release --target BlipMap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path build/cmake/Release/BlipMap.asi -PathType Leaf)) {
+            throw "CMake did not produce BlipMap.asi"
+          }
+
       - name: Stage the game pin data
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force build/LeonidaMap
-          Copy-Item assets/data, assets/icons build/LeonidaMap/ -Recurse
+          New-Item -ItemType Directory -Force build/BlipMap
+          Copy-Item assets/data, assets/icons build/BlipMap/ -Recurse
 
       - name: Keep the built mod
         uses: actions/upload-artifact@v4
         with:
-          name: LeonidaNativeMap-game-pins
+          name: BlipMap
           path: |
-            build/LeonidaNativeMap.asi
-            build/LeonidaMap/
+            build/BlipMap.asi
+            build/BlipMap/
           retention-days: 7

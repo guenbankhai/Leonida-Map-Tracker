@@ -1,4 +1,4 @@
-# LeonidaNativeMap interface texts. Vietnamese game pin interface.
+# BlipMap interface texts. Vietnamese game pin interface.
 @name = Tiếng Việt
 @locale = vi-VN
 language.short = VI

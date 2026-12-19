@@ -1,7 +1,7 @@
 # Interface texts of version 1.4 (en, zh, fr), from scripts/snapshot_ui_texts.py
 EN	中文	FR
 English	简体中文	Français
-LeonidaNativeMap: Cannot teleport (player ped not ready)	LeonidaNativeMap: 无法传送（未检测到玩家角色）	LeonidaNativeMap : personnage indisponible pour la téléportation
+BlipMap: Cannot teleport (player ped not ready)	BlipMap: 无法传送（未检测到玩家角色）	BlipMap : personnage indisponible pour la téléportation
 Motion Sync Delay ([ / ])	移动同步延迟 (键 [ / ])	Délai de synchronisation ([ / ])
 Native Map Marker Overlay	原生世界地图点位覆盖层	Marqueurs sur la carte du jeu
 OFF	关闭	Désactivé

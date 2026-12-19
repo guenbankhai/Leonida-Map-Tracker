@@ -1,11 +1,11 @@
-# LeonidaNativeMap interface texts. Russian translation by Logard0 (Leonida-Map-Tracker-3D, MIT).
+# BlipMap interface texts. Russian translation by Logard0 (Leonida-Map-Tracker-3D, MIT).
 @name = Русский
 @locale = ru-RU
 input.collected = "✓ Собрано: "
 input.unmarked = "Снята отметка: "
 language.short = RU
 teleport.failed = Поверхность не найдена: вы возвращены на прежнее место
-teleport.not_ready = LeonidaNativeMap: Невозможно телепортироваться (персонаж не готов)
+teleport.not_ready = BlipMap: Невозможно телепортироваться (персонаж не готов)
 ui.auto_sync_delay = Автоматическая задержка
 ui.collect_sound = Звук при сборе
 ui.motion_sync_delay = Задержка синхронизации ([ / ])

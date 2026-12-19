@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && argv[1] && argv[1][0]) {
         assetsDir = std::filesystem::u8path(argv[1]);
     }
-    std::filesystem::path tmpIni = std::filesystem::temp_directory_path() / "leonidanativemap_test.ini";
+    std::filesystem::path tmpIni = std::filesystem::temp_directory_path() / "blipmap_test.ini";
 
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
@@ -110,6 +110,9 @@ int main(int argc, char** argv) {
         lmap::Config target = cfg;
         target.targetMarker = false;
         CHECK(target.save(tmpIni));
+        std::string ini;
+        CHECK(lmap::readWholeFile(tmpIni, ini) == lmap::FileRead::Read);
+        CHECK(ini.starts_with("# BlipMap configuration"));
         lmap::Config saved;
         CHECK(saved.load(tmpIni) && !saved.targetMarker);
     }
@@ -875,7 +878,7 @@ int main(int argc, char** argv) {
     {
         // Collected game pins: selection in the active mode and persistence of both settings.
         using lmap::CollectedDisplay;
-        const auto path = std::filesystem::temp_directory_path() / "leonidanativemap_collected_display_test.ini";
+        const auto path = std::filesystem::temp_directory_path() / "blipmap_collected_display_test.ini";
         auto data = std::make_unique<lmap::MapDataStore>();
         auto& ds = data->mapgenie;
         ds.loaded = true;
@@ -979,7 +982,7 @@ int main(int argc, char** argv) {
         for (int ci : mg.groups[robberies].categoryIndices) (mg.categories[ci].pinMode == 1 ? loot : services) += 1;
         CHECK(loot == 3 && services == 10);
         mg.toggleGroup(robberies, 1);
-        const auto tmpModes = std::filesystem::temp_directory_path() / "leonidanativemap_modes_test.txt";
+        const auto tmpModes = std::filesystem::temp_directory_path() / "blipmap_modes_test.txt";
         CHECK(st.data.saveFilters(tmpModes));
         mg.setAllCategories(true);
         CHECK(st.data.loadFilters(tmpModes));
@@ -1021,7 +1024,7 @@ int main(int argc, char** argv) {
         CHECK(lmap::halveRgbaRect(quad, lmap::IconRect{1, 0, 2, 2}).pixels.empty());
 
         // The pin_mode setting is kept by its name
-        const auto tmpIni = std::filesystem::temp_directory_path() / "leonidanativemap_pinmode_test.ini";
+        const auto tmpIni = std::filesystem::temp_directory_path() / "blipmap_pinmode_test.ini";
         lmap::Config modeCfg;
         CHECK(modeCfg.pinMode == 1);
         modeCfg.pinMode = 2;
@@ -1083,7 +1086,7 @@ int main(int argc, char** argv) {
         std::vector<bool> expectedMg;
         for (const auto& c : mg.categories) expectedMg.push_back(c.enabled);
 
-        const auto tmpFilters = std::filesystem::temp_directory_path() / "leonidanativemap_filters_test.txt";
+        const auto tmpFilters = std::filesystem::temp_directory_path() / "blipmap_filters_test.txt";
         std::filesystem::remove(tmpFilters);
         CHECK(!st.data.loadFilters(tmpFilters));  // no file: nothing changes
         CHECK(st.data.saveFilters(tmpFilters));
@@ -1742,7 +1745,7 @@ int main(int argc, char** argv) {
             const std::vector<uint32_t> watchIds = poolHashes("watch");
             CHECK(aholIds.size() == 112 && items.poolItemCount("ahol") == 112);
             CHECK(watchIds.size() == 34 && items.poolItemCount("watch") == 34);
-            const std::filesystem::path learnedPath = std::filesystem::temp_directory_path() / "leonidanativemap_learned_test.txt";
+            const std::filesystem::path learnedPath = std::filesystem::temp_directory_path() / "blipmap_learned_test.txt";
             std::filesystem::remove(learnedPath);
             {
                 lmap::LearnedItems learned;
@@ -2303,7 +2306,7 @@ int main(int argc, char** argv) {
         using namespace lmap;
         for (UINT vk = 1; vk < 0xFF; ++vk) CHECK(Config::parseKeyName(Config::keyName(vk), 0) == vk);
         CHECK(Config::keyLabel("F9") == L"F9" && Config::keyLabel("none") == L"\x2013" && !Config::keyLabel("0xDE").empty());
-        const auto tmpDir = std::filesystem::temp_directory_path() / "leonidanativemap_keys_test";
+        const auto tmpDir = std::filesystem::temp_directory_path() / "blipmap_keys_test";
         std::filesystem::remove_all(tmpDir);
         std::filesystem::create_directories(tmpDir);
         const auto oldIni = st.iniPath, oldBase = st.baseDir, oldProgress = st.data.progressPath;

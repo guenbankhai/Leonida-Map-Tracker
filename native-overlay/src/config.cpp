@@ -236,7 +236,7 @@ bool Config::save(const std::filesystem::path& iniPath, BackgroundWriter* writer
     if (unread) return false;
     std::ostringstream f;
 
-    f << "# LeonidaNativeMap configuration (Native World Map Overlay - Keyboard & Mouse)\n";
+    f << "# BlipMap configuration (Native World Map Overlay - Keyboard & Mouse)\n";
     f << "# Hotkeys: A-Z, 0-9, F1-F12, Home, End, PageUp, PageDown, Tab, or none. Also chosen in the N menu settings\n";
     f << "# Live motion-sync tuning on native map: '[' (-5ms) and ']' (+5ms)\n\n";
     f << "[keys]\n";

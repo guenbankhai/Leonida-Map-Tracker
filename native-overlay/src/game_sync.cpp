@@ -226,7 +226,7 @@ bool LearnedItems::add(uint32_t hash, const std::string& key) {
     if (m_path.empty() || !m_writable) return true;
     if (m_fileText.empty()) {
         m_fileText =
-            "# Learnt by LeonidaNativeMap: game id of a collectible matched by position -> its map marker.\r\n"
+            "# Learnt by BlipMap: game id of a collectible matched by position -> its map marker.\r\n"
             "# A wrong line can be deleted; the pair is learnt again at the next pickup of that item.\r\n";
     } else if (m_fileText.back() != '\n') {
         m_fileText += "\r\n";

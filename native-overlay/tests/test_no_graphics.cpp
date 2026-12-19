@@ -70,13 +70,13 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     int failures = 0;
     const fs::path assets = argc > 1 ? argv[1] : "../assets";
-    const fs::path base = fs::temp_directory_path() / "leonidanativemap_no_graphics_test";
+    const fs::path base = fs::temp_directory_path() / "blipmap_no_graphics_test";
     fs::remove_all(base);
     fs::create_directories(base);
     fs::copy(assets / "data", base / "data", fs::copy_options::recursive);
     // A legacy INI still publishes game pins with graphics unavailable.
     fs::copy(assets / "icons", base / "icons", fs::copy_options::recursive);
-    std::ofstream(base / "LeonidaNativeMap.ini") << "[overlay]\nui_language=en\n"
+    std::ofstream(base / "BlipMap.ini") << "[overlay]\nui_language=en\n"
         "overlay_enabled=1\ngame_pins=0\nsource=gamersky\nminimap_blips=5\n";
 
     vh::api().showNotification = [](const char* text) {
@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
 
     HWND window = nullptr;
     const auto shown = [&] {
-        for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"LeonidaNativeMapOverlayWndClass", nullptr)) != nullptr;) {
+        for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"BlipMapOverlayWndClass", nullptr)) != nullptr;) {
             DWORD pid = 0;
             GetWindowThreadProcessId(h, &pid);
             if (pid == GetCurrentProcessId()) window = h;
@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
     CHECK(!bridge.menuOpen);
     std::string ini;
     const auto savedIni = [&] {
-        return lmap::readWholeFile(base / "LeonidaNativeMap.ini", ini) == lmap::FileRead::Read &&
+        return lmap::readWholeFile(base / "BlipMap.ini", ini) == lmap::FileRead::Read &&
                ini.find("game_pins") == std::string::npos;
     };
     pumpFor(2.5, savedIni);

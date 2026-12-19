@@ -399,7 +399,7 @@ bool MapDataStore::saveFilters(const std::filesystem::path& path) const {
     ++filtersRevision;
     if (m_filtersLocked) return false;
     std::ostringstream f;
-    f << "# LeonidaMap filters: <source> TAB <1 shown, 0 hidden> TAB <group> TAB <category>\n";
+    f << "# BlipMap filters: <source> TAB <1 shown, 0 hidden> TAB <group> TAB <category>\n";
     for (const auto& category : mapgenie.categories) {
         const auto& group = mapgenie.groups[category.groupIndex];
         f << "mapgenie\t" << (category.enabled ? '1' : '0') << '\t' << group.name << '\t' << category.name << '\n';

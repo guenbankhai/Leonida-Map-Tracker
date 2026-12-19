@@ -38,8 +38,8 @@ std::filesystem::path resolvePluginDataDir(HMODULE mod) {
     wchar_t pathBuf[MAX_PATH * 2] = {};
     DWORD len = GetModuleFileNameW(mod, pathBuf, static_cast<DWORD>(std::size(pathBuf)));
     std::filesystem::path modPath = (len > 0) ? std::filesystem::path(pathBuf) : std::filesystem::current_path();
-    // Share the LeonidaMap data/icons/progress folder beside the .asi!
-    return modPath.parent_path() / "LeonidaMap";
+    // Share the BlipMap data/icons/progress folder beside the .asi!
+    return modPath.parent_path() / "BlipMap";
 }
 
 void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
@@ -528,7 +528,7 @@ void scriptMain() {
     g_bridge.gameVersion = vh::api().getGameVersion ? vh::api().getGameVersion() : 0u;
 
     auto dataDir = resolvePluginDataDir(g_module);
-    vh::log("Initializing LeonidaNativeMap v%s (base=0x%llX build=%u data=%s)",
+    vh::log("Initializing BlipMap v%s (base=0x%llX build=%u data=%s)",
             "1.26",
             reinterpret_cast<unsigned long long>(g_bridge.gameBase),
             g_bridge.gameVersion,
@@ -1615,7 +1615,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
         g_module = hModule;
 
         if (!vh::resolveViceHook()) {
-            OutputDebugStringA("[LeonidaNativeMap] ViceHook.dll not found; plugin inactive.\n");
+            OutputDebugStringA("[BlipMap] ViceHook.dll not found; plugin inactive.\n");
             return TRUE;
         }
 

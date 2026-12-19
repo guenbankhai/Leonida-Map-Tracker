@@ -25,7 +25,7 @@
 namespace lmap {
 
 namespace {
-constexpr wchar_t kOverlayClassName[] = L"LeonidaNativeMapOverlayWndClass";
+constexpr wchar_t kOverlayClassName[] = L"BlipMapOverlayWndClass";
 
 struct FindGameCtx {
     DWORD pid = 0;
@@ -48,7 +48,8 @@ BOOL CALLBACK enumWindowsProc(HWND hwnd, LPARAM lParam) {
         ctx->sgaMatch = hwnd;
         return FALSE;
     }
-    if (wcsstr(cls, L"ViceHook") != nullptr || wcsstr(cls, L"Leonida") != nullptr) return TRUE;
+    if (wcscmp(cls, kOverlayClassName) == 0 || wcsstr(cls, L"ViceHook") != nullptr ||
+        wcsstr(cls, L"Leonida") != nullptr) return TRUE;
 
     RECT rc{};
     if (GetClientRect(hwnd, &rc)) {
@@ -86,7 +87,7 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
     m_hInst = hInst;
     m_bridge = bridge;
     m_state.baseDir = baseDir;
-    m_state.iniPath = baseDir / "LeonidaNativeMap.ini";
+    m_state.iniPath = baseDir / "BlipMap.ini";
 
     m_cleanupDone.store(false, std::memory_order_release);
     m_thread = std::thread([this]() { threadMain(); });
@@ -134,7 +135,7 @@ bool OverlayWindow::createOverlayHwnd() {
         }
     }
 
-    m_hwnd = CreateWindowExW(overlayExStyle(false, m_copyMode), kOverlayClassName, L"LeonidaNativeMapOverlay",
+    m_hwnd = CreateWindowExW(overlayExStyle(false, m_copyMode), kOverlayClassName, L"BlipMapOverlay",
                              WS_POPUP, 0, 0, m_width, m_height,
                              nullptr, nullptr, m_hInst, this);
     if (m_hwnd) applyOverlayStyle(m_hwnd, false, m_copyMode);
@@ -651,7 +652,7 @@ void OverlayWindow::threadMain() {
 
     if (!initGraphics(initW, initH)) vh::log("Overlay: the graphics could not be prepared, no map or menu from this mod until they are");
 
-    vh::log("LeonidaNativeMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, copy=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
+    vh::log("BlipMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, copy=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
             m_width, m_height, m_dpi, m_frameLatencyWaitable ? 1 : 0, m_copyMode ? 1 : 0, m_state.cfg.syncDelayMs,
             m_state.cfg.menuKeyName.c_str(), m_state.cfg.overlayToggleKeyName.c_str());
 
@@ -847,7 +848,7 @@ void OverlayWindow::threadMain() {
                 GetWindowThreadProcessId(h, &pid);
                 if (h == m_hwnd || pid != GetCurrentProcessId()) continue;
                 oldCopyTold = true;
-                vh::log("An older copy of this mod is running too: remove the other LeonidaNativeMap .asi from the plugin folder");
+                vh::log("An older copy of this mod is running too: remove the other BlipMap.asi from the plugin folder");
                 break;
             }
         }

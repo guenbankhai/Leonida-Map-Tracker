@@ -4,7 +4,7 @@ const UiStringDef kUiStrings[] = {
     {"input.unmarked", L"Unmarked: "},
     {"language.short", L"EN"},
     {"teleport.failed", L"No ground found there: you are back where you were"},
-    {"teleport.not_ready", L"LeonidaNativeMap: Cannot teleport (player ped not ready)"},
+    {"teleport.not_ready", L"BlipMap: Cannot teleport (player ped not ready)"},
     {"ui.auto_sync_delay", L"Automatic Sync Delay"},
     {"ui.collect_sound", L"Sound When Collected"},
     {"ui.motion_sync_delay", L"Motion Sync Delay ([ / ])"},

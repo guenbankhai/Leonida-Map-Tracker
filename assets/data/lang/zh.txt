@@ -1,10 +1,10 @@
-# LeonidaNativeMap interface texts. Chinese from the original project, not maintained.
+# BlipMap interface texts. Chinese from the original project, not maintained.
 @name = 简体中文
 @locale = zh-CN
 input.collected = "✓ 已标记收集: "
 input.unmarked = "已取消收集: "
 language.short = 中文
-teleport.not_ready = LeonidaNativeMap: 无法传送（未检测到玩家角色）
+teleport.not_ready = BlipMap: 无法传送（未检测到玩家角色）
 ui.motion_sync_delay = 移动同步延迟 (键 [ / ])
 ui.native_map_marker_overlay = 原生世界地图点位覆盖层
 ui.off = 关闭

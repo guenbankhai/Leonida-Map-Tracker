@@ -1,11 +1,11 @@
-# LeonidaNativeMap interface texts. Maintained.
+# BlipMap interface texts. Maintained.
 @name = Français
 @locale = fr-FR
 input.collected = "✓ Collecté : "
 input.unmarked = "Collecte annulée : "
 language.short = FR
 teleport.failed = Aucun sol trouvé à cet endroit : te revoilà au point de départ
-teleport.not_ready = LeonidaNativeMap : personnage indisponible pour la téléportation
+teleport.not_ready = BlipMap : personnage indisponible pour la téléportation
 ui.auto_sync_delay = Délai de synchro automatique
 ui.collect_sound = Son quand un point est collecté
 ui.motion_sync_delay = Délai de synchronisation ([ / ])

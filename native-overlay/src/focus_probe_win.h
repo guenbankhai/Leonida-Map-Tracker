@@ -37,7 +37,7 @@ public:
                 m_done = true;
                 return;
             }
-            m_out << "# Leonida pause-map focus probe (build 1.0.2.1), 5 Hz, 60 s cumulative\n"
+            m_out << "# BlipMap pause-map focus probe (build 1.0.2.1), 5 Hz, 60 s cumulative\n"
                      "# S: sample, map opening, open seconds, native cursor pixels and pan target; hover=MapGenie id\n"
                      "# Candidate raw/validated handle/MapGenie id; - means unavailable or no match\n"
                      "# D: sample, byte offset, handle/MapGenie id:old>new; only 1 or 2 changed records\n";
