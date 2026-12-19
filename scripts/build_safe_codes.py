@@ -158,8 +158,8 @@ def main():
                 document = json.loads(path.read_bytes())
                 localized_intros = intros if lang in FORMATS else {}
                 localized_operations = operations if lang in FORMATS else []
-                changed = apply_descriptions(document["markers"], localized_intros, lang, localized_operations)
-                repeat_changed = apply_descriptions(document["markers"], localized_intros, lang, localized_operations)
+                changed = apply_descriptions(document.get("markers", {}), localized_intros, lang, localized_operations)
+                repeat_changed = apply_descriptions(document.get("markers", {}), localized_intros, lang, localized_operations)
                 options = {"indent": 1, "sort_keys": True}
             if repeat_changed:
                 raise ValueError(f"{name}: repeated safe-code injection changed descriptions")

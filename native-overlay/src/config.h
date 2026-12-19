@@ -31,7 +31,6 @@ struct Config {
     std::string uiLanguage;
     bool overlayEnabled    = true;
     static constexpr int kServicesPinMode = 0;
-    static constexpr int kServicesPinMode = 0;
     static constexpr int kPinModes = 3;
     static constexpr bool usesStockBlipDupes(int mode) { return mode == kServicesPinMode; }
     static const char* pinModeName(int mode);  // "services", "loot", "challenges": in the .ini
