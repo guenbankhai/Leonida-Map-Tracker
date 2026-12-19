@@ -42,6 +42,9 @@ class MarkerDescriptions(unittest.TestCase):
                 for operation, safe in reviewed:
                     self.assertTrue(markers[operation]["desc"].startswith(intros[safe][lang] + "\n\n"))
                 self.assertIn("0300", markers["1091956"]["desc"].split("\n\n")[0])
+                body = markers["1091988"]["desc"].split("\n\n")[1]
+                self.assertEqual(len(body.splitlines()), 1)
+                self.assertNotIn("Safe", body)
 
                 test_markers = copy.deepcopy(markers)
                 first = test_markers["1091956"]

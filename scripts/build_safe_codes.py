@@ -25,8 +25,8 @@ MAX_INTRO_LENGTH = 90
 LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^()\n]|\([^()\n]*\))*\)")
 ITALIC = re.compile(r"(?<!\w)([_*])([^\n]+?)\1(?!\w)")
 URL = re.compile(r"(?i)<?(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>]+>?")
-LINK_ONLY_LABELS = {"safe", "here", "link", "this pin", "coffre", "ici", "lien", "k?t", "t?i ??y"}
-VALUABLE_HEADINGS = {"Key Valuables:", "Butin principal :", "Chi?n l?i ph?m ch?nh:"}
+LINK_ONLY_LABELS = {"safe", "here", "link", "this pin", "coffre", "ici", "lien", "két", "tại đây"}
+VALUABLE_HEADINGS = {"Key Valuables:", "Butin principal :", "Chiến lợi phẩm chính:"}
 
 
 def plain_description(description, operation=False):
@@ -36,7 +36,7 @@ def plain_description(description, operation=False):
         label = re.sub(r"^[-*+]\s+", "", line)
         link = LINK.fullmatch(label)
         if (link and link[1].strip().casefold() in LINK_ONLY_LABELS
-                or operation and line == "- S?curit?"):
+                or operation and line == "- Sécurité"):
             continue
         line = re.sub(r"^#{1,6}\s+", "", line)
         had_text = bool(line)
@@ -54,7 +54,6 @@ def plain_description(description, operation=False):
 def operation_safes(dataset):
     return [(operation[3:], safe[3:]) for _, operation, safe in
             (line.split() for line in safe_lines(dataset))]
-
 
 
 def load_intros(path):
