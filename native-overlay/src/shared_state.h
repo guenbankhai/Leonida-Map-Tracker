@@ -257,7 +257,6 @@ struct SharedBridge {
     std::vector<TargetChange> gamePinChanges;
     uint64_t gamePinsVersion = 0;
     PinBuildCounts gamePinCounts;
-    bool gamePinsDimCollected = false;
     bool gamePinsIncremental = false;
     std::atomic<uint64_t> publishedPinVersion{0};
     std::atomic<uint64_t> pinTargetsIconRequest{0};
@@ -268,11 +267,12 @@ struct SharedBridge {
     int previousPinCap = -1;
     int previousPinMode = -1;
 
-    void setGamePinTargets(std::vector<GamePinTarget>&& targets, PinBuildCounts counts, bool dimCollected, bool newLoad) {
+    void setGamePinTargets(std::vector<GamePinTarget>&& targets, PinBuildCounts counts, bool newLoad) {
         const int cap = std::max(0, blipCap.load(std::memory_order_relaxed));
-        const bool incremental = !newLoad && counts.mode == previousPinMode && cap == previousPinCap && targets.size() <= static_cast<size_t>(cap) &&
-                                 previousPinTargets.size() <= static_cast<size_t>(cap);
-        auto changes = diffPinTargets(previousPinTargets, targets);
+        const bool incremental = !newLoad && counts.mode == previousPinMode && cap == previousPinCap &&
+                                 targets.size() <= static_cast<size_t>(cap) && previousPinTargets.size() <= static_cast<size_t>(cap);
+        std::vector<TargetChange> changes;
+        if (incremental) changes = diffPinTargets(previousPinTargets, targets);
 
         previousPinTargets = targets;
         previousPinCap = cap;
@@ -281,21 +281,19 @@ struct SharedBridge {
         gamePinTargets = std::move(targets);
         gamePinChanges = std::move(changes);
         gamePinCounts = counts;
-        gamePinsDimCollected = dimCollected;
         gamePinsIncremental = incremental;
         publishedPinVersion.store(++gamePinsVersion, std::memory_order_release);
     }
 
     // A delta is valid when the script has seen the immediately preceding version.
     bool takeGamePinTargets(uint64_t& seen, std::vector<GamePinTarget>& out, PinBuildCounts& counts,
-                            bool& dimCollected, std::vector<TargetChange>& changes, bool& incremental) {
+                            std::vector<TargetChange>& changes, bool& incremental) {
         std::lock_guard lock(gamePinsMtx);
         if (seen == gamePinsVersion) return false;
         incremental = gamePinsIncremental && seen + 1 == gamePinsVersion;
         seen = gamePinsVersion;
         out = std::move(gamePinTargets);
         counts = gamePinCounts;
-        dimCollected = gamePinsDimCollected;
         changes = std::move(gamePinChanges);
         return true;
     }

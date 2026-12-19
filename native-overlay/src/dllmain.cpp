@@ -787,7 +787,6 @@ void scriptMain() {
     const uint32_t mapOnlyModifier = joaat("blip_modifier_pause_map_only");
     constexpr uint64_t kBlipSetStyle = 0x67B53D6E12269B48ull;  // MAP::_BLIP_SET_STYLE
     const bool hasBlipSetStyle = vh::nativeAvailable(kBlipSetStyle);
-    bool dimCollected = false;
     bool loggedMissingDim = false;
     bool loggedRestoreFailure = false;
     std::unordered_set<uint32_t> refusedDimStyles;
@@ -1571,7 +1570,7 @@ void scriptMain() {
         }
         if (pinWork && !validatePins && budget.available()) {
             bool incremental = false;
-            const bool newTargets = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, pinCounts, dimCollected,
+            const bool newTargets = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, pinCounts,
                                                                 targetChanges, incremental);
             if (newTargets) {
                 pinReportPending = true;

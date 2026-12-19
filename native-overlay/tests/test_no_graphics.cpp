@@ -133,8 +133,8 @@ int main(int argc, char** argv) {
     std::vector<lmap::SharedBridge::GamePinTarget> blips;
     lmap::PinBuildCounts counts;
     std::vector<lmap::SharedBridge::TargetChange> changes;
-    bool dim = false, incremental = false;
-    const auto takeTargets = [&] { return bridge.takeGamePinTargets(seen, blips, counts, dim, changes, incremental); };
+    bool incremental = false;
+    const auto takeTargets = [&] { return bridge.takeGamePinTargets(seen, blips, counts, changes, incremental); };
     takeTargets();
     CHECK(blips.empty() && bridge.pinTargetsLoad.load() == 0);
     bridge.finishLoad(1, std::nullopt);  // stand in for the game script finishing the load

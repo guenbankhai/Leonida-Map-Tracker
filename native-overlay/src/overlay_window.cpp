@@ -1097,7 +1097,7 @@ void OverlayWindow::threadMain() {
                     targets.push_back(target);
                 }
                 const PinBuildCounts counts{mode, targets.size(), exclusions.dupes, exclusions.filtered};
-                m_bridge->setGamePinTargets(std::move(targets), counts, enabled && dimCollected, newLoad);
+                m_bridge->setGamePinTargets(std::move(targets), counts, newLoad);
                 pinsDirty = false;
                 m_bridge->pinTargetsIconRequest.store(pinIconAsked, std::memory_order_release);
                 m_bridge->pinTargetsLoad.store(gameLoads, std::memory_order_release);
