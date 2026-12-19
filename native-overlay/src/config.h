@@ -97,6 +97,7 @@ struct ProgressStore {
         return true;
     }
 
+    bool applyGameTick(const std::string& key, bool value);
     ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000,
                       BackgroundWriter* writer = nullptr, bool restore = true);
     // False: not written, the file is as it was. The file it replaces is kept as "<name>.bak".
@@ -112,6 +113,7 @@ struct ProgressStore {
     std::string text() const;
 
 private:
+    std::unordered_set<std::string> m_diskExclusions;
     bool m_locked = false;
     bool m_merged = false;
 };

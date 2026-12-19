@@ -3,6 +3,7 @@
 #include <utility>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -10,6 +11,14 @@
 namespace lmap {
 
 class BackgroundWriter;
+
+// An absent answer leaves the existing tick alone, including when the read failed.
+inline bool mergeProgressValue(bool collected, std::optional<bool> answer) {
+    return answer.value_or(collected);
+}
+
+using GameAnswers = std::unordered_map<uint32_t, bool>;
+using MarkerAnswers = std::unordered_map<std::string, bool>;
 
 // Game collectible hash -> progress key of the matching map marker (data/game_items.txt,
 // built by scripts/build_game_item_map.py).
@@ -277,6 +286,10 @@ class GameSyncResolver {
 public:
     void resolve(const GameItemMap& map, const std::vector<uint32_t>& foundHashes,
                  std::vector<std::string>& outKeys, const LearnedItems* learned = nullptr);
+
+    // Seeds the incremental resolver from the same full pass used to replace progress.
+    MarkerAnswers snapshot(const GameItemMap& map, const GameAnswers& answers,
+                           const LearnedItems& learned);
 
 private:
     void completePool(const GameItemMap& map, const std::string& pool, std::vector<std::string>& outKeys);

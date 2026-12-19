@@ -103,27 +103,37 @@ inline void push(const T& v) {
 
 inline thread_local uint32_t* nativeCallCounter = nullptr;
 
-template <typename R, typename... Args>
-inline R invoke(uint64_t id, Args... args) {
+template <typename... Args>
+inline uint64_t* callNative(uint64_t id, Args... args) {
     auto& a = api();
     if (!a.nativeInit || !a.nativePush64 || !a.nativeCall) {
-        if constexpr (!std::is_void_v<R>) return R{};
-        else return;
+        return nullptr;
     }
     if (nativeCallCounter) ++*nativeCallCounter;
     a.nativeInit(id);
     (push(args), ...);
-    uint64_t* ret = a.nativeCall();
-    if constexpr (!std::is_void_v<R>) {
+    return a.nativeCall();
+}
+
+template <typename R, typename... Args>
+inline R invokeOr(R missing, uint64_t id, Args... args) {
+    const uint64_t* ret = callNative(id, args...);
+    if (!ret) return missing;
+    if constexpr (std::is_same_v<R, bool>) {
+        return (ret[0] & 0xFF) != 0;
+    } else {
         R out{};
-        if (ret) {
-            if constexpr (std::is_same_v<R, bool>) {
-                out = (ret[0] & 0xFF) != 0;
-            } else {
-                std::memcpy(&out, ret, sizeof(R));
-            }
-        }
+        std::memcpy(&out, ret, sizeof(R));
         return out;
+    }
+}
+
+template <typename R, typename... Args>
+inline R invoke(uint64_t id, Args... args) {
+    if constexpr (std::is_void_v<R>) {
+        callNative(id, args...);
+    } else {
+        return invokeOr(R{}, id, args...);
     }
 }
 

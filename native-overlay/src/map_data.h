@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <vector>
 #include "config.h"
+#include "game_sync.h"
 
 namespace lmap {
 
@@ -171,6 +172,7 @@ public:
     MarkerRef pickWaypointTarget(double wx, double wy, int pinMode,
                                  const std::unordered_set<int64_t>* gameDupes = nullptr) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
+    void applyGameSnapshot(const MarkerAnswers& answers);
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 
     const Marker* getMarker(const MarkerRef& ref) const;

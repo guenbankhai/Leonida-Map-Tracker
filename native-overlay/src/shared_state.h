@@ -70,7 +70,7 @@ struct SharedBridge {
     std::atomic<bool> pauseKeyPressed{false};
     std::atomic<bool> popupDistanceNeeded{false};
     std::atomic<bool> targetWorldAvailable{false};
-    std::atomic<uint64_t> gameLoads{0};
+    std::atomic<uint64_t> pinTargetsLoad{0};
     std::shared_ptr<const GameItemMap> gameItems;
     std::unordered_set<uint32_t> serviceSprites;
     PerfLog perf;
@@ -136,6 +136,8 @@ struct SharedBridge {
     std::mutex foundMtx;
     std::vector<uint32_t> foundHashes;
     std::optional<std::string> syncState;
+    std::optional<GameAnswers> loadSnapshot;
+    uint64_t finishedLoad = 0;
 
     // Items matched by position: hash plus where the player stood when the game first reported it.
     struct FoundAt {
@@ -330,12 +332,6 @@ struct SharedBridge {
         if (notify) overlayWake.signal();
     }
 
-    void takeFoundAt(std::vector<FoundAt>& out) {
-        std::lock_guard<std::mutex> lk(foundMtx);
-        out.insert(out.end(), foundAt.begin(), foundAt.end());
-        foundAt.clear();
-    }
-
     void pushFound(uint32_t hash) {
         std::lock_guard<std::mutex> lk(foundMtx);
         const bool notify = foundAt.empty() && foundHashes.empty();
@@ -343,10 +339,27 @@ struct SharedBridge {
         if (notify) overlayWake.signal();
     }
 
-    void takeFound(std::vector<uint32_t>& out) {
-        std::lock_guard<std::mutex> lk(foundMtx);
-        out.insert(out.end(), foundHashes.begin(), foundHashes.end());
+    void discardSyncUpdates() {
+        std::lock_guard lock(foundMtx);
         foundHashes.clear();
+        foundAt.clear();
+        loadSnapshot.reset();
+    }
+
+    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot) {
+        std::lock_guard lock(foundMtx);
+        finishedLoad = load;
+        loadSnapshot = std::move(snapshot);
+        overlayWake.signal();
+    }
+
+    uint64_t takeSyncUpdates(std::vector<uint32_t>& hashes, std::vector<FoundAt>& positions,
+                             std::optional<GameAnswers>& snapshot) {
+        std::lock_guard lock(foundMtx);
+        hashes.swap(foundHashes);
+        positions.swap(foundAt);
+        snapshot = std::exchange(loadSnapshot, std::nullopt);
+        return finishedLoad;
     }
 
     void updateTelemetry(const PlayerTelemetry& t) {

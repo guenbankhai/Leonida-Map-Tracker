@@ -596,6 +596,20 @@ MarkerRef MapDataStore::pickWaypointTarget(double wx, double wy, int pinMode,
     return matches.empty() || matches.front().collected ? MarkerRef{} : matches.front().ref;
 }
 
+void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers) {
+    if (answers.empty()) return;
+    ensureKeyIndex();
+    bool changed = false;
+    for (const auto& [key, value] : answers) {
+        if (m_keyIndex.contains(key)) changed |= progress.applyGameTick(key, value);
+    }
+    if (changed) {
+        ++collectedRevision;
+        mapgenie.recountCollected(progress);
+    }
+    saveProgress();
+}
+
 int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk) {
     if (keys.empty()) return 0;
     ensureKeyIndex();

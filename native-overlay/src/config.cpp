@@ -1,4 +1,5 @@
 #include "config.h"
+#include "game_sync.h"
 #include "background_writer.h"
 #include "ui_strings.h"
 #include "json_mini.h"
@@ -361,13 +362,28 @@ std::string ProgressStore::text() const {
     return out + "]}";
 }
 
+bool ProgressStore::applyGameTick(const std::string& key, bool value) {
+    if (m_locked) {
+        if (value) m_diskExclusions.erase(key);
+        else m_diskExclusions.insert(key);
+    }
+    const bool before = isCollected(key);
+    const bool after = mergeProgressValue(before, value);
+    if (before == after) return false;
+    if (after) collected.insert(key);
+    else collected.erase(key);
+    return true;
+}
+
 bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath, BackgroundWriter* writer) {
     if (m_locked) {  // what it holds was never read: taken in first
         ProgressStore disk;
         if (disk.load(jsonPath, 0, writer, !writer) == ProgressLoad::Locked) return false;
         m_locked = false;
         m_merged = true;
-        collected.insert(disk.collected.begin(), disk.collected.end());
+        for (const auto& key : m_diskExclusions) disk.collected.erase(key);
+        m_diskExclusions.clear();
+        collected.merge(disk.collected);
     }
     return true;
 }

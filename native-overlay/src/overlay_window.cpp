@@ -564,7 +564,7 @@ void OverlayWindow::threadMain() {
     std::vector<SharedBridge::FoundAt> foundAt;
     int positionMarked = 0;
     bool pinsDirty = true;
-    uint64_t seenGameLoads = 0, seenCollected = 0, seenFilters = 0, seenConfig = 0;
+    uint64_t seenGameLoads = 0, gameLoads = 0, seenCollected = 0, seenFilters = 0, seenConfig = 0;
     int seenCap = -1;
     std::vector<MapDataStore::NearbyMarker> pinCandidates;
     // Research (cursor_probe=1): while the map is open, five times a second, the floats of the map
@@ -779,9 +779,14 @@ void OverlayWindow::threadMain() {
                 writer.submit(m_state.baseDir / "sync_state.txt", std::move(*state));
             }
             foundHashes.clear();
-            m_bridge->takeFound(foundHashes);
             foundAt.clear();
-            m_bridge->takeFoundAt(foundAt);
+            std::optional<GameAnswers> snapshot;
+            const auto load = m_bridge->takeSyncUpdates(foundHashes, foundAt, snapshot);
+            if (load != gameLoads) gameSyncResolver = {};
+            gameLoads = load;
+            if (snapshot && hasGameItems && m_state.cfg.gameSync) {
+                m_state.data.applyGameSnapshot(gameSyncResolver.snapshot(gameItems, *snapshot, learnedItems));
+            }
             if ((!foundHashes.empty() || !foundAt.empty()) && hasGameItems && m_state.cfg.gameSync) {
                 foundKeys.clear();
                 gameSyncResolver.resolve(gameItems, foundHashes, foundKeys, &learnedItems);
@@ -1041,7 +1046,6 @@ void OverlayWindow::threadMain() {
         }
         const bool dimCollected = m_state.cfg.collectedDisplay == CollectedDisplay::Dim;
         if (m_bridge) {
-            const auto gameLoads = m_bridge->gameLoads.load(std::memory_order_acquire);
             const int cap = m_bridge->blipCap.load(std::memory_order_relaxed);
             const bool settingsChanged = seenFilters != m_state.data.filtersRevision || seenConfig != m_state.configRevision;
             if (seenGameLoads != gameLoads) {
@@ -1062,7 +1066,7 @@ void OverlayWindow::threadMain() {
                 seenCap = cap;
                 pinsDirty = true;
             }
-            const bool readyToPublish = pinsDirty && tel.valid && (!settingsChanged || !mapOpen) &&
+            const bool readyToPublish = gameLoads != 0 && pinsDirty && tel.valid && (!settingsChanged || !mapOpen) &&
                 pinIconMode == m_state.cfg.pinMode &&
                 m_bridge->publishedIconsMade.load(std::memory_order_acquire) == pinIconAsked;
             if (readyToPublish && m_state.cfg.overlayEnabled) {
@@ -1099,6 +1103,7 @@ void OverlayWindow::threadMain() {
                 m_bridge->setGamePinTargets({});
                 pinsDirty = false;
             }
+            if (readyToPublish) m_bridge->pinTargetsLoad.store(gameLoads, std::memory_order_release);
         }
         if (m_bridge) {
             if (publishedConfig != m_state.configRevision) {

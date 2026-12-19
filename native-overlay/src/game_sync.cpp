@@ -1,4 +1,5 @@
 #include "game_sync.h"
+#include <unordered_set>
 #include "background_writer.h"
 #include <algorithm>
 #include <cctype>
@@ -287,6 +288,61 @@ void GameSyncResolver::resolve(const GameItemMap& map, const std::vector<uint32_
             outKeys.insert(outKeys.end(), setIt->second.progressKeys.begin(), setIt->second.progressKeys.end());
         }
     }
+}
+
+MarkerAnswers GameSyncResolver::snapshot(const GameItemMap& map, const GameAnswers& answers,
+                                         const LearnedItems& learned) {
+    *this = {};
+    struct SetReads {
+        size_t answered = 0;
+        bool incomplete = false;
+    };
+    std::unordered_map<std::string, SetReads> sets;
+    std::unordered_set<std::string> unanswered;
+    MarkerAnswers markers;
+    std::vector<uint32_t> found;
+    for (const auto& item : map.items()) {
+        const auto read = answers.find(item.hash);
+        const bool answered = read != answers.end();
+        if (answered && read->second) found.push_back(item.hash);
+        if (isSetKind(item.kind)) {
+            if (answered) {
+                auto& set = sets[item.progressKey];
+                ++set.answered;
+                set.incomplete |= !read->second;
+            }
+        } else if (isPoolKind(item.kind)) {
+            const auto* key = learned.find(item.hash);
+            const auto* pool = map.pool(item.progressKey);
+            if (!key || !pool || std::find(pool->begin(), pool->end(), *key) == pool->end()) continue;
+            // A second ID may have been learnt for the same marker. A failed
+            // read of either ID prevents clearing it on the other's negative.
+            if (answered) markers.try_emplace(*key, false);
+            else unanswered.insert(*key);
+        } else if (item.kind != 'n' && !isCounterKind(item.kind)) {
+            if (answered) markers.try_emplace(item.progressKey, false);
+            else unanswered.insert(item.progressKey);
+            if (const auto* with = map.companions(item.progressKey)) {
+                for (const auto& key : *with) {
+                    if (answered) markers.try_emplace(key, false);
+                    else unanswered.insert(key);
+                }
+            }
+        }
+    }
+    for (const auto& [name, set] : map.sets()) {
+        const auto it = sets.find(name);
+        if (it == sets.end() || it->second.answered != set.memberCount || !it->second.incomplete) continue;
+        for (const auto& key : set.progressKeys) markers.try_emplace(key, false);
+    }
+
+    for (const auto& key : unanswered) markers.erase(key);
+
+    std::vector<std::string> foundKeys;
+    resolve(map, found, foundKeys, &learned);
+    // A confirmed ID or complete pool takes precedence over a negative.
+    for (const auto& key : foundKeys) markers[key] = true;
+    return markers;
 }
 
 const GameItem* GameItemMap::find(uint32_t hash) const {

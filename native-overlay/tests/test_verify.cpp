@@ -1304,6 +1304,23 @@ int main(int argc, char** argv) {
         resolver.resolve(items, members, resolvedKeys);
         CHECK(resolvedKeys.empty());
 
+        {
+            lmap::GameSyncResolver snapshotResolver;
+            lmap::LearnedItems learned;
+            const auto snapshot = snapshotResolver.snapshot(items, {{0x00F01FA2u, true}, {0x02D39699u, false}}, learned);
+            const auto merge = [&](const std::string& key, bool previous) {
+                const auto answer = snapshot.find(key);
+                return lmap::mergeProgressValue(previous,
+                    answer == snapshot.end() ? std::nullopt : std::optional{answer->second});
+            };
+            CHECK(merge("mg:1098041", false));
+            CHECK(!merge("mg:1098118", true));
+            CHECK(merge("manual", true));
+            CHECK(merge("mg:1091879", true));  // the game failed to answer this collectible
+            CHECK(!merge("mg:1091879", false));
+            std::printf("[PASS] Save snapshot replaces decided ticks and keeps unanswered ticks\n");
+        }
+
         // Position pools: the nearest uncollected marker of the pool, never one already collected
         {
             const auto* ahol = items.pool("ahol");
