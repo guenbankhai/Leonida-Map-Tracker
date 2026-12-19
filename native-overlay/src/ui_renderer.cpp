@@ -320,8 +320,7 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
         dc->FillRectangle(r, m_brush.Get());
         m_brush->SetColor(raw(0xFFFFFF, tabEdgeAlpha));
         dc->DrawRectangle(r, m_brush.Get());
-        const bool pinStatus = st.settingsShown && row.settingId == SET_OVERLAY_ENABLED;
-        if (hovered && !pinStatus) drawPinHighlight(dc, r);
+        if (hovered) drawPinHighlight(dc, r);
         if (active) {
             m_brush->SetColor(raw(pink));
             dc->FillRectangle(D2D1::RectF(r.left, r.bottom - ruleHeight, r.right, r.bottom), m_brush.Get());
@@ -371,7 +370,8 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
         const float mid = y + highlightHeight / 2.0f;
         const auto r = D2D1::RectF(list.left, y, list.right, y + highlightHeight);
         const bool hovered = ptIn(r, mx, my) && ptIn(list, mx, my);
-        if (hovered) drawPinHighlight(dc, r);
+        const bool pinStatus = st.settingsShown && row.settingId == SET_OVERLAY_ENABLED;
+        if (hovered && !pinStatus) drawPinHighlight(dc, r);
         m_brush->SetColor(raw(0xFFFFFF, dividerAlpha));
         dc->FillRectangle(D2D1::RectF(r.left, r.bottom, r.right, r.bottom + lineHeight), m_brush.Get());
         const auto ink = raw(hovered ? panel : text);
