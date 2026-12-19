@@ -2089,10 +2089,10 @@
    "desc": "Caractéristiques :\n- ATM\nSécurité : Moyenne\nValeur du butin : $2,000 - $10,000"
   },
   "1090148": {
-   "desc": "Sécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
+   "desc": "Le code du coffre varie. Code : sur un mot dans l'arrière-boutique.\n\nSécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
   },
   "1090149": {
-   "desc": "Caractéristiques :\n- Cabinet d'arcades\nSécurité : Moyenne\nValeur du butin : $4,500 - $12,000"
+   "desc": "Le code du coffre varie. Code : sur un mot près de la lampe de l'établi au fond.\n\nCaractéristiques :\n- Cabinet d'arcades\nSécurité : Moyenne\nValeur du butin : $4,500 - $12,000"
   },
   "1090150": {
    "desc": "Sécurité : Moyenne\nValeur du butin : $9,000 - $20,000"
@@ -2101,7 +2101,7 @@
    "desc": "Sécurité : Moyenne\nValeur du butin : $9,000 - $20,000"
   },
   "1090152": {
-   "desc": "Sécurité : Faible\nValeur du butin : $1,000 - $10,000"
+   "desc": "Le code du coffre varie. Code : auprès d'un employé.\n\nSécurité : Faible\nValeur du butin : $1,000 - $10,000"
   },
   "1090153": {
    "desc": "Sécurité : Faible\nValeur du butin : $1,000 - $10,000"
@@ -2122,7 +2122,7 @@
    "desc": "Sécurité : Moyenne\nValeur du butin : $4,500 - $12,000"
   },
   "1090159": {
-   "desc": "Sécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
+   "desc": "Le code du coffre varie. Code : auprès d'un employé en mode libre.\n\nSécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
   },
   "1090160": {
    "desc": "Sécurité : Faible\nValeur du butin : $4,500 - $12,000"
@@ -2152,10 +2152,10 @@
    "desc": "Sécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
   },
   "1090169": {
-   "desc": "Sécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
+   "desc": "Le code du coffre varie. Code : auprès d'un employé en mode libre.\n\nSécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
   },
   "1090170": {
-   "desc": "Sécurité : Moyenne\nValeur du butin : $4,500 - $12,000"
+   "desc": "Le code du coffre varie. Code : auprès d'un employé en mode libre.\n\nSécurité : Moyenne\nValeur du butin : $4,500 - $12,000"
   },
   "1090171": {
    "desc": "Sécurité : Moyenne\nValeur du butin : $14,000 - $25,000"
@@ -2170,7 +2170,7 @@
    "desc": "Sécurité : Faible\nValeur du butin : $1,000 - $10,000"
   },
   "1090175": {
-   "desc": "Sécurité : Faible\nValeur du butin : $1,000 - $10,000"
+   "desc": "Le code du coffre varie. Code : auprès de l'employé au comptoir.\n\nSécurité : Faible\nValeur du butin : $1,000 - $10,000"
   },
   "1090176": {
    "desc": "Sécurité : Faible\nValeur du butin : $1,000 - $10,000"
@@ -2525,10 +2525,10 @@
    "desc": "Emplacement : Derrière le comptoir du bâtiment principal du parc Sunrise RV. Une clé de valeur de l'opération illégale de Kingfisher au parc Sunrise RV."
   },
   "1090293": {
-   "desc": "Emplacement : À l'intérieur d'un bâtiment près du quai au sud du parc Sunrise RV. Une clé de valeur de l'opération illégale de Kingfisher au parc Sunrise RV."
+   "desc": "Code du coffre : 6769. Code : sur un bloc-notes dans la cabane des Kingfishers.\n\nEmplacement : À l'intérieur d'un bâtiment près du quai au sud du parc Sunrise RV. Une clé de valeur de l'opération illégale de Kingfisher au parc Sunrise RV."
   },
   "1090294": {
-   "desc": "Emplacement : A l'intérieur du bâtiment principal de la Junkyard de Nova Auto à Hamlet. Une clé de valeur de l'opération illégale M7 à la Junkyard de Nova Auto."
+   "desc": "Code du coffre : 7777. Code : peint sur le mur derrière le coffre.\n\nEmplacement : A l'intérieur du bâtiment principal de la Junkyard de Nova Auto à Hamlet. Une clé de valeur de l'opération illégale M7 à la Junkyard de Nova Auto."
   },
   "1090295": {
    "desc": "Donnie paiera les narcotiques, les bijoux et les billets marqués déposés sur sa remorque.\nPrix de décrochage :\n- Narcotiques: Faible\n- Bijoux: Très bas\n- Projets de loi marqués : très bas"
@@ -2537,13 +2537,13 @@
    "desc": "Emplacement : A l'intérieur d'une chambre de motel au motel Manatee à Grassrivors. Vous serez probablement témoin d'une mauling. Une clé de valeur de l'opération illégale Kingfisher au motel Manatee."
   },
   "1090297": {
-   "desc": "Emplacement : Dans la cuisine du deuxième étage de la Safe House de Watson Bay à Watson Bay. Une clé de valeur de l'opération illégale de La Polilla Negra à la Safe House de Watson Bay."
+   "desc": "Code du coffre : 1819. Code : dans un e-mail sur l'ordinateur de la cuisine.\n\nEmplacement : Dans la cuisine du deuxième étage de la Safe House de Watson Bay à Watson Bay. Une clé de valeur de l'opération illégale de La Polilla Negra à la Safe House de Watson Bay."
   },
   "1090298": {
    "desc": "_Pete vous donnera différents emplacements de dépôt aérien pour les narcotiques via texte à compléter._"
   },
   "1090299": {
-   "desc": "Emplacement : Dans le coin du bureau du deuxième étage dans le bâtiment Palmer Fisheries à l'extrémité sud de Bobcat Key. Une clé de valeur de l'opération illégale La Polilla Negra à l'entrepôt de pêche Palmer."
+   "desc": "Code du coffre : 1886. Code : sur l'ordinateur du rez-de-chaussée.\n\nEmplacement : Dans le coin du bureau du deuxième étage dans le bâtiment Palmer Fisheries à l'extrémité sud de Bobcat Key. Une clé de valeur de l'opération illégale La Polilla Negra à l'entrepôt de pêche Palmer."
   },
   "1090300": {
    "desc": "Emplacement : À côté du bureau, dans une salle de rangement de fortune à la base radar de la station Mill. Entrez dans le bâtiment par le passage inférieur et tournez à gauche pour le trouver par quelques portes, ou descendez du toit, passez directement par les portes doubles, puis tournez à droite. C'est une clé précieuse à la base radar de la station Mill."
@@ -2561,19 +2561,19 @@
    "desc": "Emplacement : Dans le bureau élevé à l'extrémité nord-ouest de l'entrepôt industriel Weed Grow dans le comté de North Mariana. Ce coffre est une valeur clé de l'opération illégale à l'usine Weed Grow."
   },
   "1090305": {
-   "desc": "Emplacement : À l'intérieur du bureau de derrière, à l'ouest du bâtiment nord de Saber Shipping Yard au large de Northbrook Drive à Little Cuba. Vous pouvez monter directement dans le bureau depuis la fenêtre ouverte à l'arrière. Ce coffre-fort de bureau est une valeur clé de l'opération illégale des frères Guardia à la cour de Saber Shipping."
+   "desc": "Code du coffre : 8046. Code : sur la carte murale de Saber Shipping Facility.\n\nEmplacement : À l'intérieur du bureau de derrière, à l'ouest du bâtiment nord de Saber Shipping Yard au large de Northbrook Drive à Little Cuba. Vous pouvez monter directement dans le bureau depuis la fenêtre ouverte à l'arrière. Ce coffre-fort de bureau est une valeur clé de l'opération illégale des frères Guardia à la cour de Saber Shipping."
   },
   "1090306": {
-   "desc": "Emplacement : A l'intérieur de Casa Guardia sur le balcon du deuxième étage, dans l'angle sud-ouest. Le bâtiment abandonné est au large de la 3ème avenue du Nord-Ouest à Little Cuba. Montez l'échelle du côté ouest du bâtiment et descendez de l'accès au toit pour un accès facile au coffre-fort. Ce coffre-fort est une clé précieuse de l'opération illégale des frères Guardia à Casa Guardia."
+   "desc": "Code du coffre : 1965. Code : sur la carte murale de Saber Shipping Facility.\n\nEmplacement : A l'intérieur de Casa Guardia sur le balcon du deuxième étage, dans l'angle sud-ouest. Le bâtiment abandonné est au large de la 3ème avenue du Nord-Ouest à Little Cuba. Montez l'échelle du côté ouest du bâtiment et descendez de l'accès au toit pour un accès facile au coffre-fort. Ce coffre-fort est une clé précieuse de l'opération illégale des frères Guardia à Casa Guardia."
   },
   "1090307": {
-   "desc": "Emplacement : Dans le bureau à l'étage de l'installation de transport de Saber au large de Westbrook Drive à Balsero. La porte en haut du toit vous mènera directement à cette zone. Ce coffre-fort est une valeur clé de l'opération illégale de Guardia Brothers à l'installation de transport de Saber."
+   "desc": "Code du coffre : 1122. Code : sur la carte murale du bureau.\n\nEmplacement : Dans le bureau à l'étage de l'installation de transport de Saber au large de Westbrook Drive à Balsero. La porte en haut du toit vous mènera directement à cette zone. Ce coffre-fort est une valeur clé de l'opération illégale de Guardia Brothers à l'installation de transport de Saber."
   },
   "1090308": {
    "desc": "Emplacement : Dans le salon arrière au premier étage à l'intérieur de l'immeuble Parlor Apartments près de Northbrook Drive à Rockridge. Vous pouvez entrer dans l'appartement depuis l'entrée avant de l'immeuble, ou par un garage ouvert sur le côté ouest de l'immeuble de Northbrook Drive. Depuis le garage, sauter par l'ouverture dans le mur, faire une gauche, et l'entrée de l'appartement sera sur votre gauche. Ce coffre-fort est une clé de valeur de l'opération illégale San4San aux appartements Parlor."
   },
   "1090309": {
-   "desc": "Emplacement : Au deuxième étage du bureau du site de Chatfield Storage & Logistics sur l'île Waxman. Ce coffre est une clé de valeur de l'opération illégale au Chatfield Storage & Logistics."
+   "desc": "Code du coffre : 5800. Code : dans un e-mail sur le PC du conteneur ouvert au nord.\n\nEmplacement : Au deuxième étage du bureau du site de Chatfield Storage & Logistics sur l'île Waxman. Ce coffre est une clé de valeur de l'opération illégale au Chatfield Storage & Logistics."
   },
   "1090310": {
    "desc": "Emplacement : Dans un bureau à l'arrière du salon Gabriel Wexler (Ocean Beach Lab) au large de l'Ave Atlantique à Ocean Beach. Partez dans la salle de laboratoire principale de l'allée sur le côté ouest du bâtiment pour trouver le bureau sur la droite. Ce coffre-fort est une valeur clé de l'opération illégale à Ocean Beach Lab."
@@ -2585,16 +2585,16 @@
    "desc": "Emplacement : Dans une chambre au deuxième étage de Vespucci Mansion, donnant sur la piscine et le canal à travers des portes vitrées coulissantes orientées ouest. La chambre est accessible depuis ces portes vitrées coulissantes ou la porte intérieure. Trouvez Vespucci Mansion au large de Neptune Circle sur l'île Vespucci, une partie des îles Rialto."
   },
   "1090313": {
-   "desc": "Emplacement : Dans le coin de l'arrière-salle derrière le bureau à l'intérieur de l'entrepôt de Leonida Carrier. Faites votre chemin à cette pièce de l'entrée ouest du garage, ou grimpez l'échelle extérieure du côté sud-est du bâtiment pour obtenir un accès au toit. Ce coffre est une clé de valeur de l'opération illégale à l'entrepôt de Leonida Carrier."
+   "desc": "Code du coffre : 9256. Code : sur le portable dans la pièce après le coffre.\n\nEmplacement : Dans le coin de l'arrière-salle derrière le bureau à l'intérieur de l'entrepôt de Leonida Carrier. Faites votre chemin à cette pièce de l'entrée ouest du garage, ou grimpez l'échelle extérieure du côté sud-est du bâtiment pour obtenir un accès au toit. Ce coffre est une clé de valeur de l'opération illégale à l'entrepôt de Leonida Carrier."
   },
   "1090314": {
    "desc": "Emplacement : Dans la salle arrière du Palmis Liquor (Cigar Import Front) au large de Del Rio Blvd à La Perle. Break ouvrir la porte \"Staff Only\" derrière le comptoir. Ce coffre est une clé de valeur de l'exploitation illégale au Cigar Import Front."
   },
   "1090315": {
-   "desc": "Emplacement : Dans un bureau à travers l'entrée du garage nord à l'intérieur du garage de Janjak, juste au nord de Del Rio Blvd à La Perle. Pour être un peu plus furtif, entrez en grimpant l'échelle à l'extérieur du côté ouest du bâtiment et en descendant sur le dessus du bureau. Ce coffre-fort est une valeur clé de l'opération illégale San4San au garage de Janjak."
+   "desc": "Code du coffre : 4444. Code : sur un pense-bête collé au frigo du bureau.\n\nEmplacement : Dans un bureau à travers l'entrée du garage nord à l'intérieur du garage de Janjak, juste au nord de Del Rio Blvd à La Perle. Pour être un peu plus furtif, entrez en grimpant l'échelle à l'extérieur du côté ouest du bâtiment et en descendant sur le dessus du bureau. Ce coffre-fort est une valeur clé de l'opération illégale San4San au garage de Janjak."
   },
   "1090316": {
-   "desc": "Emplacement : A l'arrière, la chambre du personnel de Drip Drops sur Del Rio Blvd à La Perle. Vous pouvez entrer par effraction de l'avant ou entrer par la porte arrière de l'allée sur le côté est. Ce coffre est une clé de valeur de l'opération illégale San4San à l'Illegal Sneaker Trade."
+   "desc": "Indice pour le coffre de l'appartement : un mot dans ce coffre.\n\nEmplacement : A l'arrière, la chambre du personnel de Drip Drops sur Del Rio Blvd à La Perle. Vous pouvez entrer par effraction de l'avant ou entrer par la porte arrière de l'allée sur le côté est. Ce coffre est une clé de valeur de l'opération illégale San4San à l'Illegal Sneaker Trade."
   },
   "1090317": {
    "desc": "Emplacement : À l'intérieur de la salle de contrôle de la cabine d'enregistrement au Studio Sound4Son à Stockyard, au nord de Vice City. Essayez d'entrer des portes du côté est du bâtiment pour un accès plus facile, mais vous pouvez également y accéder par la salle de stockage avec la Variante d'arme unique qui est à droite de l'entrée \"Employee Only\"."
@@ -2610,13 +2610,13 @@
    "desc": "Emplacement : Dans le bureau arrière du garage Hog Stars, sur la rue Acacia à Ambrosia du comté de Kelly. Vous pouvez entrer d'un ciel ouvert sur le toit en grimpant une échelle sur le côté sud-ouest du bâtiment. Méfiez-vous des chiens, cependant. Une fois à l'intérieur, allez à gauche par l'ouverture sous la bannière Live and Ride Another Day pour trouver l'entrée du bureau sur la gauche. Ce coffre-fort de bureau est une clé de valeur de l'opération illégale du chapitre final au garage Hog Stars."
   },
   "1090321": {
-   "desc": "Emplacement : Dans l'arrière-salle restreinte dans la partie nord-ouest de The Thirsty Wolf, un biker Hideout, sur SR-27 dans la partie nord de Belville. Vous pouvez entrer directement dans cette pièce de l'arrière--le coffre-fort est à droite de cette porte.\nCe coffre-fort est une valeur clé de l'opération illégale du chapitre final au Hideout du motard."
+   "desc": "Code du coffre : 1982. Code : l'année sur le drapeau près de la sortie arrière.\n\nEmplacement : Dans l'arrière-salle restreinte dans la partie nord-ouest de The Thirsty Wolf, un biker Hideout, sur SR-27 dans la partie nord de Belville. Vous pouvez entrer directement dans cette pièce de l'arrière--le coffre-fort est à droite de cette porte.\nCe coffre-fort est une valeur clé de l'opération illégale du chapitre final au Hideout du motard."
   },
   "1090322": {
-   "desc": "Emplacement : Dans le coin arrière du bureau du deuxième étage dans la partie sud-est du Farm Fix Meth Lab au large de Chastity Ave dans la partie rurale, nord de Belville. Vous pouvez essayer d'escalader l'unité AC sur le côté nord du bâtiment, puis de tomber dans le sud-est le plus clair de ciel sur le dessus du bureau. Ce coffre-fort est une valeur clé de l'opération illégale du dernier chapitre au Farm Fix Meth Lab."
+   "desc": "Code du coffre : 2121. Code : sur un bloc-notes dans le labo au rez-de-chaussée.\n\nEmplacement : Dans le coin arrière du bureau du deuxième étage dans la partie sud-est du Farm Fix Meth Lab au large de Chastity Ave dans la partie rurale, nord de Belville. Vous pouvez essayer d'escalader l'unité AC sur le côté nord du bâtiment, puis de tomber dans le sud-est le plus clair de ciel sur le dessus du bureau. Ce coffre-fort est une valeur clé de l'opération illégale du dernier chapitre au Farm Fix Meth Lab."
   },
   "1090323": {
-   "desc": "Emplacement : Dans un bureau arrière, trouvé par une porte \"Storage\", dans la partie nord-est de l'allée de Kingpin Bowling abandonnée, au large des États-Unis-9 à Port Gellhorn. Vous pouvez également trouver le coffre-fort en grimpant une échelle du côté est du bâtiment, puis en descendant un verrou ouvert avec une échelle. Cela vous dépose juste à côté du bureau. Ce coffre-fort est une valeur clé de l'opération illégale Kolt & Associates à Kingpin Bowling."
+   "desc": "Code du coffre : 0300. Code : sur la carte murale de Brooks Boatworks.\n\nEmplacement : Dans un bureau arrière, trouvé par une porte \"Storage\", dans la partie nord-est de l'allée de Kingpin Bowling abandonnée, au large des États-Unis-9 à Port Gellhorn. Vous pouvez également trouver le coffre-fort en grimpant une échelle du côté est du bâtiment, puis en descendant un verrou ouvert avec une échelle. Cela vous dépose juste à côté du bureau. Ce coffre-fort est une valeur clé de l'opération illégale Kolt & Associates à Kingpin Bowling."
   },
   "1090324": {
    "desc": "Emplacement : Dans l'arrière-salle du salon de coiffure Pearl House dans la partie sud de Port Gelhorn. Partez dans l'arrière-salle du côté ouest du bâtiment. Ce coffre-fort est la clé de valeur de l'opération illégale au Backroom Weed Front."
@@ -2625,13 +2625,13 @@
    "desc": "Emplacement : À côté du réfrigérateur dans la partie sud de l'entrepôt de juin au large de US-9 et Glenwood Ave à Port Gellhorn. Entrez de la porte latérale du côté sud de l'immeuble pour le trouver immédiatement à votre gauche. Ce coffre-fort est une valeur clé de l'opération illégale Kolt & Associates à l'entrepôt de juin."
   },
   "1090326": {
-   "desc": "Emplacement : Dans une pièce protégée, de la porte nord-ouest à l'extérieur, au dernier étage du côté nord-ouest du motel abandonné de La Cascara, sur la plage de Port Gellhorn. Montez l'escalier à la partie nord du bâtiment, et assurez-vous d'apporter des bombes collantes pour ouvrir le chemin. Le coffre-fort de la salle du lieutenant est une clé de valeur de l'opération illégale Kolt & Associates à La Cascara Motel."
+   "desc": "Code du coffre : 6969. Code : sur la carte murale de Brooks Boatworks.\n\nEmplacement : Dans une pièce protégée, de la porte nord-ouest à l'extérieur, au dernier étage du côté nord-ouest du motel abandonné de La Cascara, sur la plage de Port Gellhorn. Montez l'escalier à la partie nord du bâtiment, et assurez-vous d'apporter des bombes collantes pour ouvrir le chemin. Le coffre-fort de la salle du lieutenant est une clé de valeur de l'opération illégale Kolt & Associates à La Cascara Motel."
   },
   "1090327": {
    "desc": "Emplacement : À l'intérieur d'un bureau sur la deuxième histoire du bâtiment de pêche à l'extrémité nord de Port Gellhorn. Cette pièce est accessible de l'extérieur, pas à l'intérieur de la pêche elle-même. Vous pouvez vous faufiler directement dans cette pièce par une fenêtre ouverte en montant les escaliers extérieurs du côté nord-est du bâtiment, puis sauter sur le toit."
   },
   "1090328": {
-   "desc": "Emplacement : Dans un bureau à l'étage à l'intérieur de l'entrepôt principal Brooks Boatworks, situé dans la partie nord de Port Gellhorn au large de l'avenue Gellhorn. Trouvez les escaliers particuliers qui mènent au bureau en entrant des portes de frémissement sur le côté sud-est du bâtiment et en regardant à gauche."
+   "desc": "Code du coffre : 6823. Code : sur la carte murale à l'étage.\n\nEmplacement : Dans un bureau à l'étage à l'intérieur de l'entrepôt principal Brooks Boatworks, situé dans la partie nord de Port Gellhorn au large de l'avenue Gellhorn. Trouvez les escaliers particuliers qui mènent au bureau en entrant des portes de frémissement sur le côté sud-est du bâtiment et en regardant à gauche."
   },
   "1090329": {
    "desc": "Emplacement : Juste après la cuisine à l'intérieur de la planque sur l'avenue Gellhorn à Port Gellhorn. Tout en faisant face à l'avant de la maison de l'avenue Gellhorn, entrez par la porte latérale à droite (côté sud) de la maison directement dans la cuisine. Le coffre-fort est sur votre droite juste après la porte près du réfrigérateur."
@@ -2646,7 +2646,7 @@
    "desc": "Emplacement : Dans un VR du côté nord-ouest de l'enceinte de M7's Weed Grow à Tallaloko. Ce coffre-fort de VR est une clé de valeur de l'opération illégale M7 à la Weed Grow."
   },
   "1090333": {
-   "desc": "Emplacement : Juste à l'intérieur à gauche de l'entrée principale sud-est du hangar à bateaux de l'exploitation minière Carter. Ce coffre fermé est la clé de la valeur de l'opération illégale au hangar à bateaux de l'exploitation minière Carter."
+   "desc": "Le code du coffre varie. Code : sur un pense-bête posé sur une table de travail.\n\nEmplacement : Juste à l'intérieur à gauche de l'entrée principale sud-est du hangar à bateaux de l'exploitation minière Carter. Ce coffre fermé est la clé de la valeur de l'opération illégale au hangar à bateaux de l'exploitation minière Carter."
   },
   "1090334": {
    "desc": "Emplacement : Au sommet du mât de l'antenne Bluegrass, en commençant entre un rebord ouvert entre deux cônes jaunes\nTemps de référence : 1:10.000"
@@ -5891,7 +5891,7 @@
    "title": "Vanessa – Bronze"
   },
   "1091893": {
-   "desc": "Emplacement : À l'intérieur du coffre-fort dans la salle de derrière du magasin Oncle Jack's Liquor à l'angle de Velo Fino Dr et Catalan Blvd à Bayside",
+   "desc": "Code du coffre : 7869. Code : auprès de l'employé d'Uncle Jack's Liquor.\n\nEmplacement : À l'intérieur du coffre-fort dans la salle de derrière du magasin Oncle Jack's Liquor à l'angle de Velo Fino Dr et Catalan Blvd à Bayside",
    "title": "Vanessa – Or"
   },
   "1091894": {
@@ -7387,11 +7387,11 @@
    "title": "Quinton Allen – Bronze"
   },
   "1098045": {
-   "desc": "Emplacement : À l'intérieur du coffre-fort sur le dessus de la caisse dans le coin de la maison marécageuse au large de Emerald Springs Dr dans le sud de Emerald Springs",
+   "desc": "Code du coffre : 23554. Code : peint sur le toit des toilettes extérieures.\n\nEmplacement : À l'intérieur du coffre-fort sur le dessus de la caisse dans le coin de la maison marécageuse au large de Emerald Springs Dr dans le sud de Emerald Springs",
    "title": "Quinton Allen – Or"
   },
   "1098046": {
-   "desc": "Emplacement : À l'intérieur du coffre-fort sur le cabinet à l'arrière de la salle 115 du motel Big Day sur US-35 dans le nord d'Ambrosia",
+   "desc": "Code du coffre : 4242. Code : donné par l'homme dans la baignoire.\n\nEmplacement : À l'intérieur du coffre-fort sur le cabinet à l'arrière de la salle 115 du motel Big Day sur US-35 dans le nord d'Ambrosia",
    "title": "Quinton Allen – Argent"
   },
   "1098047": {
@@ -7435,7 +7435,7 @@
    "title": "Granian Beach – Standard"
   },
   "1098057": {
-   "desc": "Emplacement : Dans le coffre-fort au-dessus du minifridge au centre du campeur rouge, blanc et jaune au large de Old Fort Rd sur la côte ouest de la grande île du sud-ouest dans le lac Cottonmouth",
+   "desc": "Code du coffre : 44017. Code : sur les photos et cartes postales de la chambre.\n\nEmplacement : Dans le coffre-fort au-dessus du minifridge au centre du campeur rouge, blanc et jaune au large de Old Fort Rd sur la côte ouest de la grande île du sud-ouest dans le lac Cottonmouth",
    "title": "Laki Maivia – Bronze"
   },
   "1098058": {
@@ -7887,7 +7887,7 @@
    "title": "Delord Nathan Alford – Standard"
   },
   "1098170": {
-   "desc": "Emplacement : À l'intérieur du coffre-fort dans la salle arrière du 247 à l'angle de Indigo St et Atlantic Ave à Ocean Beach. Cela nécessite une combinaison de sécurité unique de voler le 247.",
+   "desc": "Code du coffre : 1739. Code : aimants du frigo et au sol (+1 par chiffre).\n\nEmplacement : À l'intérieur du coffre-fort dans la salle arrière du 247 à l'angle de Indigo St et Atlantic Ave à Ocean Beach. Cela nécessite une combinaison de sécurité unique de voler le 247.",
    "title": "Dominic Brizzolato – Bronze"
   },
   "1098171": {
@@ -7947,7 +7947,7 @@
    "title": "Maleek Rivers – Bronze"
   },
   "1098185": {
-   "desc": "Emplacement : À l'intérieur d'un coffre-fort au-dessus d'une armoire de remplissage dans l'unité de stockage la plus au sud près de la plage dans le sud de Ocean Beach",
+   "desc": "Code du coffre : 02605. Code : sur un bidon rouge posé sur le bureau.\n\nEmplacement : À l'intérieur d'un coffre-fort au-dessus d'une armoire de remplissage dans l'unité de stockage la plus au sud près de la plage dans le sud de Ocean Beach",
    "title": "Maleek Rivers – Or"
   },
   "1098186": {
@@ -8023,7 +8023,7 @@
    "title": "Kyle Lewicki – Bleu sarcelle"
   },
   "1098204": {
-   "desc": "Emplacement : À l'intérieur du coffre-fort dans le bureau du deuxième étage de la Royal Bay Marina à côté de la rivière à Watson Bay. Cela nécessite une combinaison sécuritaire unique ou en l'ouvrant avec des bombes collantes.",
+   "desc": "Code du coffre : 0135. Code : les quatre derniers chiffres du numéro sur l'enseigne.\n\nEmplacement : À l'intérieur du coffre-fort dans le bureau du deuxième étage de la Royal Bay Marina à côté de la rivière à Watson Bay. Cela nécessite une combinaison sécuritaire unique ou en l'ouvrant avec des bombes collantes.",
    "title": "Leroy Rook – Bronze"
   },
   "1098205": {
@@ -8927,7 +8927,7 @@
    "desc": "Emplacement : Dans une cabane en bateau, une partie d'un avant-poste de recherche abandonné dans la vallée du Pelican. Utilisez le code pour ouvrir la porte de la promenade. Le Crabshack VF5 est sur le sol à côté d'un chercheur qui a rencontré une fin malheureuse."
   },
   "1099361": {
-   "desc": "Emplacement : À l'intérieur de l'entrepôt Black Eagle en plus du magasin Black Eagle à Balsero. Le Black Eagle Import Kalinga .50 est à l'intérieur du coffre-fort dans le bureau à l'avant. Trouvez le code au coffre-fort en regardant l'écran de connexion du bureau à l'intérieur du bureau. Le bureau est également protégé par un code-clé."
+   "desc": "Code du coffre : 031462. Code : sur l'écran de connexion du PC du bureau.\n\nEmplacement : À l'intérieur de l'entrepôt Black Eagle en plus du magasin Black Eagle à Balsero. Le Black Eagle Import Kalinga .50 est à l'intérieur du coffre-fort dans le bureau à l'avant. Trouvez le code au coffre-fort en regardant l'écran de connexion du bureau à l'intérieur du bureau. Le bureau est également protégé par un code-clé."
   },
   "1099362": {
    "desc": "Emplacement : Dans un camping-car Osprey dans le parc Sunrise RV dans le marais de Pelican Valley, lors d'une opération illégale de Kingfishers. Trouvez les Kingfishers Akulus sur le lit dans le camping-car."
@@ -9023,7 +9023,7 @@
    "desc": "Emplacement : Sur le dessus d'une petite table ronde à côté de la fenêtre dans la chambre au deuxième étage d'une villa moderne sur Ravella Dr dans le sud de Capri"
   },
   "1099393": {
-   "desc": "Emplacement : À l'intérieur d'un coffre-fort dans le yacht capcizé sur la côte de la péninsule crochetée du côté sud de Belpoint"
+   "desc": "Code du coffre : 731997. Code : sur le mur à côté du tableau.\n\nEmplacement : À l'intérieur d'un coffre-fort dans le yacht capcizé sur la côte de la péninsule crochetée du côté sud de Belpoint"
   },
   "1099394": {
    "desc": "Emplacement : Au coin sur le dessus des tables au milieu de la pièce derrière le Lost & Found aux terminaux VCIA"
@@ -9071,7 +9071,7 @@
    "desc": "Emplacement : Sur une table au troisième étage balcon intérieur dans le fond (côté nord) de la Casa Guardia, un bâtiment apparemment abandonné au large de la 3ème avenue du Nord-Ouest à Little Cuba. Trouvez-le en descendant de l'accès au toit arrière, ou montez l'escalier en spirale du balcon du deuxième étage à l'intérieur. L'ambassadeur Crowex est une clé de valeur de l'opération illégale des frères Guardia à Casa Guardia."
   },
   "1099409": {
-   "desc": "Emplacement : À l'intérieur d'un coffre-fort au premier étage de l'escalier à l'arrière de l'hôtel Marbelle abandonné sur NW 8th St dans le sud de Crosstown"
+   "desc": "Code du coffre : 955214. Code : sur la vieille note trouvée sur le toit.\n\nEmplacement : À l'intérieur d'un coffre-fort au premier étage de l'escalier à l'arrière de l'hôtel Marbelle abandonné sur NW 8th St dans le sud de Crosstown"
   },
   "1099410": {
    "desc": "Emplacement : Au-dessus d'une table centrale dans la salle à bagages à l'intérieur du Terminal E de la ville de Port Vice, à l'extrémité nord-ouest de l'île"
@@ -11369,7 +11369,7 @@
    "title": "Météorite 303"
   },
   "1100011": {
-   "desc": "Emplacement : Sous la grande plate-forme de bouées de Burg jaune. À l'intérieur de l'installation de recherche sous-marine sans danger.Le code de sécurité peut être trouvé dans les courriels entre chercheurs dans d'autres installations telles que Burg Facility 5. Le code est 80085.",
+   "desc": "Code du coffre : 80085. Code : dans les e-mails à Burg Facility 5.\n\nEmplacement : Sous la grande plate-forme de bouées de Burg jaune. À l'intérieur de l'installation de recherche sous-marine sans danger.Le code de sécurité peut être trouvé dans les courriels entre chercheurs dans d'autres installations telles que Burg Facility 5. Le code est 80085.",
    "title": "Météorite 304"
   },
   "1101561": {

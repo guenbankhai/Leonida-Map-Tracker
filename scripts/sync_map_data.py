@@ -17,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 
 from add_yellow_boxes import CATEGORY_ID, add_yellow_boxes
+from build_safe_codes import DATA as SHIPPED_DATA, apply_to_mapgenie, load_intros
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -225,6 +226,7 @@ def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
         "regions": regions_out,
         "markers": markers_out,
     }
+    apply_to_mapgenie(out, load_intros(SHIPPED_DATA / "safe_codes.txt"))
     (out_dir / "data").mkdir(parents=True, exist_ok=True)
     with open(out_dir / "data" / "mapgenie.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))

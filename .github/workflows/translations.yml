@@ -9,6 +9,8 @@ on:
       - "assets/data/lang/**"
       - "assets/data/markers.*.json"
       - "assets/data/mapgenie.json"
+      - "assets/data/safe_codes.txt"
+      - "scripts/build_safe_codes.py"
       - "scripts/check_translations.py"
       - "scripts/make_marker_template.py"
       - "scripts/split_marker_texts.py"
@@ -21,6 +23,8 @@ on:
       - "assets/data/lang/**"
       - "assets/data/markers.*.json"
       - "assets/data/mapgenie.json"
+      - "assets/data/safe_codes.txt"
+      - "scripts/build_safe_codes.py"
       - "scripts/check_translations.py"
       - "scripts/make_marker_template.py"
       - "scripts/split_marker_texts.py"
@@ -42,3 +46,5 @@ jobs:
         run: python -m unittest discover -s scripts/tests
       - name: Check the translation files
         run: python scripts/check_translations.py assets/data
+      - name: Check the safe code descriptions
+        run: python scripts/build_safe_codes.py --check
