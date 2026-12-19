@@ -1,7 +1,9 @@
 import collections
 import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -54,6 +56,22 @@ class MagazinePinsTest(unittest.TestCase):
                          {f"mg:{m['id']}" for m in mapgenie["markers"] if categories[m["catId"]][1] == READING_MAP_CATEGORY})
         for item_hash in expected:
             self.assertEqual(items[item_hash], ("c", f"reading:{item_hash:08X}"))
+
+    def test_save_import_prefers_verified_reading_titles_to_legacy_names(self):
+        game_data = ROOT / "assets" / "data"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            progress = path / "progress.json"
+            progress.write_text('{"collected":[]}', encoding="ascii")
+            (path / "save.json").write_text('{"items":[{"category":"collectible","hash":"34C31CDA"}]}',
+                                            encoding="ascii")
+            (path / "places.json").write_text("{}", encoding="ascii")
+            subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "scripts" / "import_save_progress.py"),
+                            "--parsed", str(path / "save.json"), "--places", str(path / "places.json"),
+                            "--items", str(game_data / "game_items.txt"), "--mapgenie", str(game_data / "mapgenie.json"),
+                            "--progress", str(progress), "--apply"], check=True, capture_output=True)
+            self.assertEqual(json.loads(progress.read_text(encoding="utf-8"))["collected"],
+                             ["mg:1091841", "mg:1091842", "mg:1091843"])
 
 
 if __name__ == "__main__":

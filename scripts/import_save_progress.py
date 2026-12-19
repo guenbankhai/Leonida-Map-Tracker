@@ -114,7 +114,8 @@ def main():
             matched += [("set " + name, "all %d found" % len(members), by_key[k]) for k in sets[name] if k in by_key]
 
     for topic, titles in MAGAZINE_TITLES.items():
-        if joaat("collectiblemagazine" + topic) not in found_hashes:
+        item_hash = joaat("collectiblemagazine" + topic)
+        if item_hash not in found_hashes or table.get(item_hash, (None, ""))[1].startswith("reading:"):
             continue
         for marker in mapgenie["markers"]:
             if categories[marker["catId"]][1] != "Magazine, Book, or Comic":

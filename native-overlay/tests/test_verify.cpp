@@ -2186,6 +2186,8 @@ int main(int argc, char** argv) {
         CHECK(allCopies(true));  // zero-burst guard
         data->applyGameSnapshot(negative, true);
         CHECK(allCopies(false));
+        data->applyGameSnapshot({{"mg:1091821", false}, {"mg:1102848", true}}, true);
+        CHECK(allCopies(true));  // a confirmed positive covers every sibling
         fs::remove_all(folder);
         std::printf("[PASS] Reading copies: progress migration, manual toggles, verified IDs and resync\n");
     }
