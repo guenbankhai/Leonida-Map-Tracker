@@ -1,0 +1,25 @@
+Licence of safe_codes.txt and its excerpts in the marker descriptions
+
+- GTA6SafeCode by mossepoch, https://gta6safecode.com/
+  Dataset: https://github.com/mossepoch/gta6-safe-codes
+  Creative Commons Attribution 4.0 International:
+  https://creativecommons.org/licenses/by/4.0/
+  Modified: matched to map pins and translated. Clues are condensed.
+  GTA6SafeCode/<slug> refers to https://gta6safecode.com/safe/<slug>/.
+
+- The configured combinations, runtime-code designations and native safe
+  keys come from GTAVIMap by jeanropke, https://jeanropke.github.io/GTAVIMap/
+  (data/gtavi/native-safes-vehicles.json and locales/en.json).
+  GTAVIMap's terms permit reuse of the data it collects, subject to the
+  rights of the game's owners. The association with MapGenie marker IDs
+  is made by this project, using exact_positions.txt where available.
+
+Additional clue and room references (clue wording written for BlipMap)
+
+- Carter Mining Boathouse: https://www.gtaboom.com/gta-6-carter-mining-boathouse-robbery-65f9
+- Richardson Jewelry: https://gta6smash.com/guides/gta-6-richardson-jewelry-safe-code-loot/
+- Uncle Jack's Liquor (Vanessa card, MLC Studios): https://www.youtube.com/watch?v=kMBT7uTsIwE
+- Cottonmouth Lake trailer: https://gtaresolvi.com/collectibles/cards/los-santos-pounders/card-lpd-01/
+- Ocean Beach card safes: https://www.playstationtrophies.org/game/grand-theft-auto-6/guide/gta-6-all-vice-city-manatees-collectible-cards-locations
+- Royal Bay Marina: https://www.xboxachievements.com/game/grand-theft-auto-6/guide/gta-6-all-vice-city-narcos-collectible-cards-locations
+- Belpoint yacht: https://rarethief.com/gta-vi-belpoint-yacht-safe-code-and-bg-ark-royal-ashore-watch/
