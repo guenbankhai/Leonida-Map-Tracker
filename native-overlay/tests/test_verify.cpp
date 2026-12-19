@@ -1166,12 +1166,12 @@ int main(int argc, char** argv) {
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
         CHECK(otis->displayTitle() == L"Otis Adams – Bleu sarcelle");
         CHECK(otis->displayDescription().find(L"chaise noire") != std::wstring::npos);
-        // Every French text of 1.4 comes back, plus the yellow boxes added later
+        // Check the French 1.4 texts with the reviewed safe-code headers, plus the newer yellow boxes.
         {
             std::ifstream snapFile(assetsDir.parent_path() / "native-overlay" / "tests" / "data" / "marker_texts_1.4.json",
                                std::ios::binary);
             if (!snapFile.is_open()) {
-                std::printf("[SKIP] Marker texts of 1.4: snapshot not found beside the assets folder\n");
+                std::printf("[SKIP] French marker texts: snapshot not found beside the assets folder\n");
             } else {
                 std::ostringstream all;
                 all << snapFile.rdbuf();
