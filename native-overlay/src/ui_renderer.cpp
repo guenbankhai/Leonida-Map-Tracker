@@ -481,6 +481,10 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
                 label(tr(st, caption), labelX, valueRight, ink);
                 continue;
             }
+            if (id == SET_PROGRESS_RESET) {
+                label(tr(st, "ui.progress_reset"), labelX, valueRight, ink);
+                continue;
+            }
             if (id == SET_KEYS_RESET || id == SET_OFFSET_RESET) {
                 label(tr(st, id == SET_KEYS_RESET ? "ui.keys_reset" : "ui.reset_offset_sync_delay"), labelX, valueRight, ink);
                 continue;

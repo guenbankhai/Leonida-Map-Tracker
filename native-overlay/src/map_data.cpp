@@ -385,10 +385,7 @@ int MapDataStore::migrateReadingProgress() {
     int added = 0;
     for (const auto& [title, keys] : m_gameItems->readingGroups()) {
         if (std::none_of(keys.begin(), keys.end(), [&](const auto& key) { return progress.isCollected(key); })) continue;
-        const bool gameDerived = std::none_of(keys.begin(), keys.end(), [&](const auto& key) {
-            return progress.isCollected(key) && !progress.isGameTick(key);
-        });
-        for (const auto& key : keys) added += progress.setTick(key, true, gameDerived);
+        for (const auto& key : keys) added += progress.setTick(key, true);
     }
     return added;
 }
@@ -557,6 +554,49 @@ bool MapDataStore::saveProgress(int tries) {
     return saved;
 }
 
+bool MapDataStore::resetProgress() {
+    if (progressPath.empty()) return false;
+    std::lock_guard lock(m_saveMtx);
+    ProgressStore current = progress;
+    if (!current.mergeBeforeSave(progressPath, writer)) return false;
+
+    const auto writeReset = [&] {
+        std::string disk;
+        const auto read = readWholeFile(progressPath, disk);
+        if (read == FileRead::Locked) return false;
+        std::unordered_set<std::string> diskKeys;
+        const bool validDisk = read == FileRead::Read && ProgressStore::parse(disk, diskKeys);
+        // Include recent ticks even if the background write is still pending.
+        const std::string backupText = validDisk && diskKeys == current.collected ? disk : current.text();
+        SYSTEMTIME time{};
+        GetLocalTime(&time);
+        wchar_t stamp[64];
+        std::swprintf(stamp, std::size(stamp), L".reset-%04u%02u%02u-%02u%02u%02u-%03u",
+                      time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond,
+                      time.wMilliseconds);
+        const auto backupBase = withSuffix(progressPath, stamp);
+        auto backup = withSuffix(backupBase, L".bak");
+        std::error_code error;
+        for (unsigned copy = 1; std::filesystem::exists(backup, error); ++copy) {
+            backup = backupBase;
+            backup += L"-" + std::to_wstring(copy) + L".bak";
+        }
+        if (error || !writeWholeFile(backup, backupText)) return false;
+        if (!writeWholeFile(progressPath, ProgressStore{}.text(), validDisk)) return false;
+        vh::log("Progress: reset, previous ticks saved to %ls", backup.c_str());
+        return true;
+    };
+    if (!(writer ? writer->updateNow(progressPath, writeReset) : writeReset())) return false;
+
+    progress = {};
+    mapgenie.recountCollected(progress);
+    ++collectedRevision;
+    m_progressUnsaved = false;
+    m_saveFailures = 0;
+    progressNotice = ProgressNotice::None;
+    return true;
+}
+
 void MapDataStore::retryProgressSave() {
     if (writer && writer->failures(progressPath) >= 3 && m_saveFailures < 3) {
         progressNotice = ProgressNotice::NotSaved;
@@ -687,41 +727,11 @@ MarkerRef MapDataStore::pickWaypointTarget(double wx, double wy, int pinMode,
     return matches.empty() || matches.front().collected ? MarkerRef{} : matches.front().ref;
 }
 
-void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers, bool confirmedSwitch) {
-    MarkerAnswers pins;
-    pins.reserve(answers.size());
-    for (const auto& [key, value] : answers) {
-        if (!value && !confirmedSwitch) continue;
-        if (const auto* copies = m_gameItems ? m_gameItems->readingCopies(key) : nullptr) {
-            for (const auto& copy : *copies) pins[copy] |= value;
-        } else {
-            pins[key] |= value;
-        }
-    }
-    if (pins.empty()) return;
-
-    ensureKeyIndex();
-    // A locked progress file can contain protected ticks missing from the backup.
-    const bool canRemove = confirmedSwitch && progress.mergeBeforeSave(progressPath, writer);
-    size_t added = 0, removed = 0;
-    for (const auto& [key, value] : pins) {
-        if (!m_keyIndex.contains(key)) continue;
-        if (value) added += progress.setTick(key, true, true);
-        else if (canRemove) removed += progress.removeGameTick(key);
-    }
-    if (added || removed) {
-        ++collectedRevision;
-        mapgenie.recountCollected(progress);
-    }
-    if (canRemove) vh::log("Game sync: save replacement added %zu ticks, removed %zu ticks", added, removed);
-    if (added || confirmedSwitch) saveProgress();
-}
-
-int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk, bool gameDerived) {
+int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk) {
     if (keys.empty()) return 0;
     ensureKeyIndex();
     int added = 0;
-    for (const auto& key : keys) added += setCollectedKey(key, true, gameDerived);
+    for (const auto& key : keys) added += setCollectedKey(key, true);
     if (added > 0) {
         ++collectedRevision;
         if (saveToDisk) saveProgress();
@@ -729,18 +739,18 @@ int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool s
     return added;
 }
 
-int MapDataStore::setCollectedKey(const std::string& key, bool value, bool gameDerived) {
+int MapDataStore::setCollectedKey(const std::string& key, bool value) {
     const auto* copies = m_gameItems ? m_gameItems->readingCopies(key) : nullptr;
-    if (!copies) return setCollectedPin(key, value, gameDerived);
+    if (!copies) return setCollectedPin(key, value);
     int changed = 0;
-    for (const auto& copy : *copies) changed += setCollectedPin(copy, value, gameDerived);
+    for (const auto& copy : *copies) changed += setCollectedPin(copy, value);
     return changed;
 }
 
-bool MapDataStore::setCollectedPin(const std::string& key, bool value, bool gameDerived) {
+bool MapDataStore::setCollectedPin(const std::string& key, bool value) {
     const auto it = m_keyIndex.find(key);
     if (it == m_keyIndex.end()) return false;
-    progress.setTick(key, value, gameDerived);
+    progress.setTick(key, value);
     auto& marker = mapgenie.markers[it->second.index];
     if (marker.collectedCached == value) return false;
     marker.collectedCached = value;

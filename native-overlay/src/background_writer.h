@@ -33,6 +33,18 @@ public:
         return true;
     }
 
+    // Serialize a confirmed reset with any writes already in flight for this path.
+    // On failure the pending save stays queued.
+    template<class Update>
+    bool updateNow(const std::filesystem::path& path, Update update) {
+        std::unique_lock lock(m_mutex);
+        m_finished.wait(lock, [&] { return m_activePath != path; });
+        if (m_stopping || !update()) return false;
+        m_pending.erase(path);
+        m_failures.erase(path);
+        return true;
+    }
+
     void submitLog(std::filesystem::path path, std::string text, bool truncate) {
         std::lock_guard lock(m_mutex);
         if (m_stopping) return;
@@ -93,6 +105,7 @@ private:
                 continue;
             }
             auto work = m_pending.extract(entry);
+            m_activePath = work.key();
             lock.unlock();
             const auto& path = work.key();
             const auto& job = work.mapped();
@@ -102,6 +115,8 @@ private:
             const bool backUp = job.backup && (!job.validatePrevious || (!unchanged && job.validatePrevious(disk)));
             const bool saved = read != FileRead::Locked && (unchanged || writeWholeFile(path, job.text, backUp));
             lock.lock();
+            m_activePath.clear();
+            m_finished.notify_all();
             auto& failures = m_failures[path];
             if (saved) {
                 failures = 0;
@@ -118,7 +133,8 @@ private:
     }
 
     std::mutex m_mutex;
-    std::condition_variable m_ready;
+    std::condition_variable m_ready, m_finished;
+    std::filesystem::path m_activePath;
     std::map<std::filesystem::path, Job> m_pending;
     std::deque<LogJob> m_logs;
     std::map<std::filesystem::path, unsigned> m_failures;

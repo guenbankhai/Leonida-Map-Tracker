@@ -141,6 +141,7 @@ public:
     ProgressNotice progressNotice = ProgressNotice::None;
     int progressRecovered = 0;
     bool saveProgress(int tries = 6);
+    bool resetProgress();
     // Called every few seconds: writes what an earlier save could not
     void retryProgressSave();
     bool isCollected(const MarkerRef& ref) const;
@@ -181,9 +182,8 @@ public:
                                  const std::unordered_set<int64_t>* gameDupes = nullptr,
                                  double offsetWx = 0.0, double offsetWy = 0.0) const;
     void uncollectedDiveTreasures(MarkerRef site, std::vector<WorldPoint>& out) const;
-    void applyGameSnapshot(const MarkerAnswers& answers, bool confirmedSwitch);
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
-    int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true, bool gameDerived = false);
+    int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 
     const Marker* getMarker(const MarkerRef& ref) const;
     const Category* getCategory(const MarkerRef& ref) const;
@@ -207,8 +207,8 @@ private:
     std::unordered_map<int, std::vector<DiveTreasure>> m_diveTreasures;
     void loadDiveTreasures(const std::filesystem::path& path);
     int migrateReadingProgress();
-    int setCollectedKey(const std::string& key, bool value, bool gameDerived = false);
-    bool setCollectedPin(const std::string& key, bool value, bool gameDerived);
+    int setCollectedKey(const std::string& key, bool value);
+    bool setCollectedPin(const std::string& key, bool value);
     void ensureKeyIndex();
 };
 

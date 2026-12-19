@@ -1537,16 +1537,6 @@ int main(int argc, char** argv) {
         CHECK(resolvedKeys.empty());
 
         {
-            lmap::GameSyncResolver snapshotResolver;
-            lmap::LearnedItems learned;
-            const auto snapshot = snapshotResolver.snapshot(items, {{0x00F01FA2u, true}, {0x02D39699u, false}}, learned);
-            CHECK(snapshot.at("mg:1098041"));
-            CHECK(!snapshot.at("mg:1098118"));
-            CHECK(!snapshot.contains("mg:1091879"));  // this read was unavailable
-            std::printf("[PASS] Save snapshots resolve positives and negatives and omit unavailable reads\n");
-        }
-
-        {
             const std::pair<uint32_t, const char*> magazines[] = {
                 {0x5E1FABD5u, "mg:1099442"}, {0x4E590C48u, "mg:1099443"},
                 {0xF288D4ADu, "mg:1099444"}, {0xDDC7AB2Bu, "mg:1099445"},
@@ -1562,75 +1552,100 @@ int main(int argc, char** argv) {
                 std::vector<std::string> exact;
                 magazineResolver.resolve(items, {hash}, exact, &learned);
                 CHECK(exact.size() == 1 && exact.front() == key);
-                const auto reloaded = magazineResolver.snapshot(items, {{hash, true}}, learned);
-                CHECK(reloaded.size() == 1 && reloaded.at(key));
             }
 
-            constexpr uint32_t jason = 0xB04BDC3Au;
-            constexpr uint32_t walrus = 0x5E1FABD5u;
-            constexpr uint32_t mutton = 0x4E590C48u;
-            lmap::GameReadPass first, second;
-            first.groups[jason] = {{13, 1}, {{walrus, 1}, {mutton, 0}}, false};
-            second.groups[jason] = {{13, 0}, {{walrus, 0}, {mutton, 0}}, false};
-            lmap::GameAnswers reads = {{walrus, false}, {mutton, false}};
-            second.keepStableNegatives(first, reads);
-            CHECK(reads.empty());  // first pass disagreed
-            first = second;
-            first.groups[jason].failed = true;
-            reads = {{walrus, false}, {mutton, false}};
-            second.keepStableNegatives(first, reads);
-            CHECK(reads.empty());  // a failed read protects the entire game category
-            first = second;
-            reads = {{walrus, false}, {mutton, false}};
-            second.keepStableNegatives(first, reads);
-            CHECK(reads.size() == 2 && !reads.at(walrus) && !reads.at(mutton));
 
-            const auto folder = std::filesystem::temp_directory_path() /
+            using namespace lmap;
+            namespace fs = std::filesystem;
+            const auto folder = fs::temp_directory_path() /
                                 ("blipmap_resync_" + std::to_string(GetCurrentProcessId()));
-            std::filesystem::create_directories(folder);
-            auto data = std::make_unique<lmap::MapDataStore>();
+            fs::create_directories(folder);
+            auto data = std::make_unique<MapDataStore>();
             data->progressPath = folder / "progress.json";
-            CHECK(lmap::writeWholeFile(data->progressPath, R"({"collected":["mg:1099442"]})"));
-            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
+            // Legacy game-derived ticks load alongside all other collected keys.
+            CHECK(writeWholeFile(data->progressPath, R"({"collected":["mg:1099442"],"game_derived":["mg:1099442"]})"));
+            CHECK(data->progress.load(data->progressPath, 0) == ProgressLoad::Read);
             CHECK(data->mapgenie.loadFromJson(assetsDir / "data" / "mapgenie.json", data->progress));
             const auto& markers = data->mapgenie.markers;
-            const auto manual = std::find_if(markers.begin(), markers.end(), [](const auto& m) {
-                return m.progressKey == "mg:1099443";
+            const auto manual = std::find_if(markers.begin(), markers.end(), [](const auto& marker) {
+                return marker.progressKey == "mg:1099443";
             });
             CHECK(manual != markers.end());
-            CHECK(data->toggleCollected({static_cast<int>(manual - markers.begin())}));
-            CHECK(data->markCollectedKeys({"mg:1099444"}, false) == 1);  // proximity
-            data->applyGameSnapshot({{"mg:1099442", true}, {"mg:1099443", true}, {"mg:1099444", true},
-                                     {"mg:1099445", true}, {"mg:1099446", true}}, false);
+            const MarkerRef manualRef{static_cast<int>(manual - markers.begin())};
+            CHECK(data->toggleCollected(manualRef));
+            CHECK(data->markCollectedKeys({"mg:1099444"}, false) == 1);
+
+            auto bridge = std::make_unique<SharedBridge>();
+            GameSyncResolver sync;
+            const auto applyUpdates = [&] {
+                std::vector<uint32_t> hashes;
+                std::vector<SharedBridge::FoundAt> positions;
+                std::optional<GameSnapshot> snapshot;
+                std::optional<std::vector<ProbeBlip>> blips;
+                bridge->takeSyncUpdates(hashes, positions, snapshot, blips);
+                if (snapshot) {
+                    sync = {};
+                    hashes = std::move(snapshot->foundHashes);
+                }
+                std::vector<std::string> keys;
+                sync.resolve(items, hashes, keys);
+                return data->markCollectedKeys(keys);
+            };
+
+            bridge->finishLoad(1, GameSnapshot{{0xDDC7AB2Bu}});  // startup: one confirmed find
+            CHECK(applyUpdates() == 1);
             const auto original = data->progress.collected;
-            CHECK(original.size() == 5);
-            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
+            CHECK(original.size() == 4);
+            CHECK(applyUpdates() == 0 && data->progress.collected == original);  // map close: no confirmed finds
+            CHECK(bridge->resync.status(0) == ResyncStatus::Idle);
+            bridge->resync.request();
+            CHECK(bridge->resync.start(false) == ResyncKind::Manual);
+            bridge->finishLoad(2, GameSnapshot{});  // manual sweep
+            CHECK(applyUpdates() == 0 && data->progress.collected == original);
+            bridge->resync.finish(1);
+            bridge->finishLoad(3, GameSnapshot{});  // reload / generation change
+            CHECK(applyUpdates() == 0 && data->progress.collected == original);
+            CHECK(data->progress.load(data->progressPath, 0) == ProgressLoad::Read);
             CHECK(data->progress.collected == original);
-            CHECK(data->progress.isGameTick("mg:1099445") && !data->progress.isGameTick("mg:1099444"));
 
-            lmap::MarkerAnswers zero;
-            for (const auto& key : original) zero.emplace(key, false);
-            CHECK(!lmap::saveGenerationChanged(0, 2));
-            CHECK(!lmap::saveGenerationChanged(2, 1));
-            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, 2));
-            CHECK(data->progress.collected == original);
+            BackgroundWriter writer(std::chrono::hours(1));
+            data->writer = &writer;
+            CHECK(data->markCollectedKeys({"mg:1099446"}) == 1);  // queued write
+            auto beforeReset = data->progress.collected;
+            const HANDLE held = CreateFileW(data->progressPath.c_str(), GENERIC_READ, 0, nullptr,
+                                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            CHECK(held != INVALID_HANDLE_VALUE);
+            CHECK(!data->resetProgress() && data->progress.collected == beforeReset);
+            CHECK(bridge->resync.status(2) == ResyncStatus::Done);
+            CloseHandle(held);
 
-            zero.erase("mg:1099446");  // no stable answer for this game tick
-            zero.emplace("mg:1099441", true);
-            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, std::nullopt));
-            CHECK(data->progress.collected.size() == 6 && data->progress.isCollected("mg:1099445") &&
-                  data->progress.isCollected("mg:1099441"));
-            zero.emplace("mg:1099440", true);
-            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, 3));
-            auto expected = original;
-            expected.erase("mg:1099445");
-            expected.insert("mg:1099441");
-            expected.insert("mg:1099440");
-            CHECK(data->progress.collected == expected);
-            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
-            CHECK(data->progress.collected == expected);
-            std::filesystem::remove_all(folder);
-            std::printf("[PASS] Same-save and unavailable generation are add-only, confirmed switch replaces game ticks\n");
+            bridge->pushFound(0xE219F40Fu);  // queued before reset
+            CHECK(data->resetProgress());
+            bridge->requestProgressReset();
+            CHECK(data->progress.collected.empty() && !data->getMarker(manualRef)->collectedCached);
+            CHECK(bridge->resync.start(true) == ResyncKind::None && bridge->resync.status(3) == ResyncStatus::Pending);
+            bridge->finishLoad(4, GameSnapshot{{0xE219F40Fu}});  // an older scan publishing after reset
+            CHECK(applyUpdates() == 0 && data->progress.collected.empty());
+
+            ProgressStore disk;
+            CHECK(disk.load(data->progressPath, 0) == ProgressLoad::Read && disk.collected.empty());
+            size_t resetBackups = 0;
+            for (const auto& entry : fs::directory_iterator(folder)) {
+                if (!entry.path().filename().wstring().starts_with(L"progress.json.reset-")) continue;
+                CHECK(disk.load(entry.path(), 0) == ProgressLoad::Read && disk.collected == beforeReset);
+                ++resetBackups;
+            }
+            CHECK(resetBackups == 1 && fs::exists(folder / "progress.json.bak"));
+            writer.flush();
+            data->writer = nullptr;
+            CHECK(disk.load(data->progressPath, 0) == ProgressLoad::Read && disk.collected.empty());
+
+            CHECK(bridge->resync.start(false) == ResyncKind::ProgressReset);
+            bridge->finishLoad(5, GameSnapshot{{0xDDC7AB2Bu}, true});
+            CHECK(applyUpdates() == 1);
+            CHECK(data->progress.collected == std::unordered_set<std::string>{"mg:1099445"});
+            fs::remove_all(folder);
+            std::printf("[PASS] Add-only load and resync, reset backup, queued resync, and pending writes\n");
         }
 
         // Position pools: the nearest uncollected marker of the pool, never one already collected
@@ -2185,24 +2200,17 @@ int main(int argc, char** argv) {
         CHECK(!data->progress.isCollected("mg:1091829"));
         CHECK(data->progress.isCollected("mg:1099445") && !data->progress.isCollected("mg:1099444"));
 
-        data->applyGameSnapshot(resolver.snapshot(items, {{lethal, true}}, learned), false);
+        keys.clear();
+        resolver.resolve(items, {lethal}, keys, &learned);
+        data->markCollectedKeys(keys);
         CHECK(data->progress.isCollected("mg:1101562") && data->progress.isCollected("mg:1101570"));
-        data->applyGameSnapshot(resolver.snapshot(items, {{lethal, false}}, learned), false);
-        CHECK(data->progress.isCollected("mg:1101562") && data->progress.isCollected("mg:1101570"));
-        CHECK(allCopies(true));  // missing evidence
-        constexpr uint32_t offHash = 0x4B05CAADu;
-        const auto negative = resolver.snapshot(items, {{offHash, false}}, learned);
-        data->applyGameSnapshot(negative, false);
-        CHECK(allCopies(true));  // same-save zero
-        data->applyGameSnapshot(negative, true);
-        CHECK(allCopies(true));  // proximity ticks survive a save switch
-        CHECK(!data->toggleCollected(ref) && allCopies(false));
-        data->applyGameSnapshot({{"mg:1102848", true}}, false);
         CHECK(allCopies(true));
-        data->applyGameSnapshot(negative, true);
-        CHECK(allCopies(false));
-        data->applyGameSnapshot({{"mg:1091821", false}, {"mg:1102848", true}}, true);
-        CHECK(allCopies(true));  // a confirmed positive covers every sibling
+        CHECK(!data->toggleCollected(ref) && allCopies(false));
+        constexpr uint32_t offHash = 0x4B05CAADu;
+        keys.clear();
+        resolver = {};
+        resolver.resolve(items, {offHash}, keys, &learned);
+        CHECK(data->markCollectedKeys(keys) == 4 && allCopies(true));
         fs::remove_all(folder);
         std::printf("[PASS] Reading copies: progress migration, manual toggles, verified IDs and resync\n");
     }
@@ -2446,8 +2454,11 @@ int main(int argc, char** argv) {
             input.onLButtonDown(st, bridge, st.listRect.left + 10.0f, y);
             return true;
         };
+        CHECK(std::any_of(st.menuRows.begin(), st.menuRows.end(), [](const auto& row) {
+            return row.settingId == lmap::SET_PROGRESS_RESET;
+        }));
         CHECK(clickSetting(lmap::SET_RESYNC));
-        CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending && !bridge.resync.start(st.nativeMap.active));
+        CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending && bridge.resync.start(st.nativeMap.active) == lmap::ResyncKind::None);
         const bool syncBefore = st.cfg.gameSync;
         CHECK(clickSetting(lmap::SET_GAME_SYNC) && st.cfg.gameSync != syncBefore);
         CHECK(bridge.gameSyncEnabled.load() == st.cfg.gameSync);
@@ -2724,17 +2735,17 @@ int main(int argc, char** argv) {
         CHECK(restoredSprites == 2 && addedSprites == 256);
 
         ResyncRequest resync;
-        CHECK(resync.status(0) == ResyncStatus::Idle && !resync.start(false));
+        CHECK(resync.status(0) == ResyncStatus::Idle && resync.start(false) == ResyncKind::None);
         resync.request();
         resync.request();
-        CHECK(!resync.start(true) && resync.status(1) == ResyncStatus::Pending);
-        CHECK(resync.start(false) && resync.status(2) == ResyncStatus::Running);
+        CHECK(resync.start(true) == ResyncKind::None && resync.status(1) == ResyncStatus::Pending);
+        CHECK(resync.start(false) == ResyncKind::Manual && resync.status(2) == ResyncStatus::Running);
         resync.request();
-        CHECK(!resync.start(false));
+        CHECK(resync.start(false) == ResyncKind::None);
         resync.finish(3);
         CHECK(resync.status(3) == ResyncStatus::Done && resync.status(4003) == ResyncStatus::Idle);
         resync.request();
-        CHECK(resync.start(false));
+        CHECK(resync.start(false) == ResyncKind::Manual);
 
         MissingPinHandles missing;
         std::vector<uint64_t> rebuild;

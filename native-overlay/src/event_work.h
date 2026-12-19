@@ -26,6 +26,7 @@ constexpr EventWork workFor(GameEvent event, bool mapOpen = false) {
 }
 
 enum class ResyncStatus { Idle, Pending, Running, Done };
+enum class ResyncKind { None, Manual, ProgressReset };
 
 class ResyncRequest {
 public:
@@ -33,11 +34,20 @@ public:
         std::lock_guard lock(m_mutex);
         if (m_status != ResyncStatus::Running) m_status = ResyncStatus::Pending;
     }
-    bool start(bool mapOpen) {
+    void requestReset() {
         std::lock_guard lock(m_mutex);
-        if (mapOpen || m_status != ResyncStatus::Pending) return false;
+        m_resetPending = true;
+        m_status = ResyncStatus::Pending;
+    }
+    bool resetPending() {
+        std::lock_guard lock(m_mutex);
+        return m_resetPending;
+    }
+    ResyncKind start(bool mapOpen) {
+        std::lock_guard lock(m_mutex);
+        if (mapOpen || m_status != ResyncStatus::Pending) return ResyncKind::None;
         m_status = ResyncStatus::Running;
-        return true;
+        return std::exchange(m_resetPending, false) ? ResyncKind::ProgressReset : ResyncKind::Manual;
     }
     void finish(uint64_t nowMs) {
         std::lock_guard lock(m_mutex);
@@ -53,6 +63,7 @@ private:
     std::mutex m_mutex;
     ResyncStatus m_status = ResyncStatus::Idle;
     uint64_t m_doneUntil = 0;
+    bool m_resetPending = false;
 };
 
 template<class Blip, class Match>

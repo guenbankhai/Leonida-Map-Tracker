@@ -771,14 +771,15 @@ void OverlayWindow::threadMain() {
                 }
                 vh::log("Game pins: %zu duplicates of the game hidden", gameDupes.size());
             }
-            if (snapshot && hasGameItems && m_state.cfg.gameSync) {
-                m_state.data.applyGameSnapshot(gameSyncResolver.snapshot(gameItems, snapshot->answers, learnedItems),
-                                               snapshot->confirmedSwitch);
+            if (snapshot && hasGameItems && (m_state.cfg.gameSync || snapshot->fromReset)) {
+                foundKeys.clear();
+                gameSyncResolver.resolve(gameItems, snapshot->foundHashes, foundKeys, &learnedItems);
+                m_state.data.markCollectedKeys(foundKeys);
             }
             if ((!foundHashes.empty() || !foundAt.empty()) && hasGameItems && m_state.cfg.gameSync) {
                 foundKeys.clear();
                 gameSyncResolver.resolve(gameItems, foundHashes, foundKeys, &learnedItems);
-                int added = m_state.data.markCollectedKeys(foundKeys, false, true);
+                int added = m_state.data.markCollectedKeys(foundKeys, false);
                 // Items with no name on the map: their learnt marker, else the nearest uncollected
                 // marker of their pool, learnt when it is close enough to be trusted
                 for (const auto& at : foundAt) {
@@ -1248,7 +1249,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             if (m_state.menuOpen && m_bridge) {
                 const float x = pxToDip(GET_X_LPARAM(lParam)), y = pxToDip(GET_Y_LPARAM(lParam));
                 m_redraw.reset();
-                m_input.onLButtonDown(m_state, *m_bridge, x, y);
+                m_input.onLButtonDown(m_state, *m_bridge, x, y, m_hwnd);
                 if (m_input.draggingPanel()) SetCapture(hwnd);
                 return 0;
             }

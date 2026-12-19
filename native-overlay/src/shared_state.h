@@ -150,6 +150,7 @@ struct SharedBridge {
     std::vector<uint32_t> foundHashes;
     std::optional<std::string> syncState;
     std::optional<GameSnapshot> loadSnapshot;
+    bool waitingForResetScan = false;
     std::optional<std::vector<ProbeBlip>> loadStockBlips;
     uint64_t finishedLoad = 0;
 
@@ -351,6 +352,15 @@ struct SharedBridge {
         if (notify) overlayWake.signal();
     }
 
+    void requestProgressReset() {
+        std::lock_guard lock(foundMtx);
+        foundHashes.clear();
+        foundAt.clear();
+        loadSnapshot.reset();
+        waitingForResetScan = true;
+        resync.requestReset();
+    }
+
     void discardSyncUpdates() {
         std::lock_guard lock(foundMtx);
         foundHashes.clear();
@@ -362,7 +372,12 @@ struct SharedBridge {
     void finishLoad(uint64_t load, std::optional<GameSnapshot> snapshot, std::optional<std::vector<ProbeBlip>> stockBlips = std::nullopt) {
         std::lock_guard lock(foundMtx);
         finishedLoad = load;
-        loadSnapshot = std::move(snapshot);
+        if (snapshot && snapshot->fromReset && !resync.resetPending()) {
+            foundHashes.clear();
+            foundAt.clear();
+            waitingForResetScan = false;
+        }
+        if (!waitingForResetScan) loadSnapshot = std::move(snapshot);
         loadStockBlips = std::move(stockBlips);
         overlayWake.signal();
     }
@@ -370,9 +385,11 @@ struct SharedBridge {
     uint64_t takeSyncUpdates(std::vector<uint32_t>& hashes, std::vector<FoundAt>& positions,
                              std::optional<GameSnapshot>& snapshot, std::optional<std::vector<ProbeBlip>>& stockBlips) {
         std::lock_guard lock(foundMtx);
-        hashes.swap(foundHashes);
-        positions.swap(foundAt);
-        snapshot = std::exchange(loadSnapshot, std::nullopt);
+        if (!waitingForResetScan) {
+            hashes.swap(foundHashes);
+            positions.swap(foundAt);
+            snapshot = std::exchange(loadSnapshot, std::nullopt);
+        }
         stockBlips = std::exchange(loadStockBlips, std::nullopt);
         return finishedLoad;
     }

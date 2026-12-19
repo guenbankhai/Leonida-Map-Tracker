@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cmath>
 #include <utility>
 #include <cstdint>
@@ -13,31 +12,9 @@ namespace lmap {
 
 class BackgroundWriter;
 
-using GameAnswers = std::unordered_map<uint32_t, bool>;
-using MarkerAnswers = std::unordered_map<std::string, bool>;
-
 struct GameSnapshot {
-    GameAnswers answers;
-    bool confirmedSwitch = false;
-};
-
-inline bool saveGenerationChanged(uint64_t settled, std::optional<uint64_t> current) {
-    return settled != 0 && current && *current > settled;
-}
-
-// A save switch can clear ticks only for families with two complete, matching reads.
-class GameReadPass {
-public:
-    static constexpr uint64_t kSettleMs = 3000;
-    static constexpr uint64_t statGroup(char kind) { return (uint64_t{1} << 32) + kind; }
-
-    struct Group {
-        std::array<uint64_t, 4> source{};  // category counts or the inventory IDs
-        std::unordered_map<uint32_t, uint32_t> values;
-        bool failed = false;
-    };
-    std::unordered_map<uint64_t, Group> groups;
-    void keepStableNegatives(const GameReadPass& first, GameAnswers& answers) const;
+    std::vector<uint32_t> foundHashes;
+    bool fromReset = false;
 };
 
 // Game collectible hash -> progress key of the matching map marker (data/game_items.txt,
@@ -318,10 +295,6 @@ class GameSyncResolver {
 public:
     void resolve(const GameItemMap& map, const std::vector<uint32_t>& foundHashes,
                  std::vector<std::string>& outKeys, const LearnedItems* learned = nullptr);
-
-    // Seeds the incremental resolver from the same full pass used to replace progress.
-    MarkerAnswers snapshot(const GameItemMap& map, const GameAnswers& answers,
-                           const LearnedItems& learned);
 
 private:
     void completePool(const GameItemMap& map, const std::string& pool, std::vector<std::string>& outKeys);
