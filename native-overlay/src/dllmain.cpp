@@ -730,6 +730,8 @@ void scriptMain() {
     bool selectPins = false;
     std::unordered_set<uint32_t> ownedHandles;
     std::vector<int64_t> liveAdded, liveRemoved;
+    const bool focusProbeOn = startupConfig.focusProbe && g_bridge.gameBase && g_bridge.gameVersion == kSyncBuild;
+    std::vector<std::pair<int64_t, uint32_t>> focusAdded;
     uint64_t gameLoad = 0;
     int modifierLogs = 0;
     constexpr uint64_t kBlipAddModifier = 0x40E921D099D2C9B5ull;  // MAP::BLIP_ADD_MODIFIER
@@ -1509,10 +1511,12 @@ void scriptMain() {
                 blips.emplace(step.id, LiveBlip{handle, target, gameLoad});
                 ownedHandles.insert(static_cast<uint32_t>(handle));
                 liveAdded.push_back(target.mapGenieId);
+                if (focusProbeOn) focusAdded.emplace_back(target.mapGenieId, static_cast<uint32_t>(handle));
                 return true;
             });
             if (!liveAdded.empty() || !liveRemoved.empty()) {
-                g_bridge.changeLiveMapGenieIds(liveAdded, liveRemoved);
+                g_bridge.changeLiveMapGenieIds(liveAdded, liveRemoved, focusProbeOn ? &focusAdded : nullptr);
+                focusAdded.clear();
                 liveAdded.clear();
                 liveRemoved.clear();
             }

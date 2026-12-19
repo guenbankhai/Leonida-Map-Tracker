@@ -296,11 +296,26 @@ struct SharedBridge {
     std::unordered_set<int64_t> liveMapGenieIds;
     uint64_t liveMapGenieVersion = 0;
 
-    void changeLiveMapGenieIds(const std::vector<int64_t>& added, const std::vector<int64_t>& removed) {
+    // Populated only when the focus probe is enabled on the supported build.
+    std::unordered_map<int64_t, uint32_t> focusPinHandles;
+
+    void changeLiveMapGenieIds(const std::vector<int64_t>& added, const std::vector<int64_t>& removed,
+                             const std::vector<std::pair<int64_t, uint32_t>>* focusAdded = nullptr) {
         std::lock_guard lock(gamePinsMtx);
         for (const auto id : removed) liveMapGenieIds.erase(id);
         for (const auto id : added) liveMapGenieIds.insert(id);
+        if (focusAdded) {
+            for (const auto id : removed) focusPinHandles.erase(id);
+            for (const auto& [id, handle] : *focusAdded) focusPinHandles[id] = handle;
+        }
         ++liveMapGenieVersion;
+    }
+
+    void takeFocusPinHandles(uint64_t& seen, std::unordered_map<int64_t, uint32_t>& out) {
+        std::lock_guard lock(gamePinsMtx);
+        if (seen == liveMapGenieVersion) return;
+        out = focusPinHandles;
+        seen = liveMapGenieVersion;
     }
 
     bool takeLiveMapGenieIds(uint64_t& seen, std::unordered_set<int64_t>& out) {

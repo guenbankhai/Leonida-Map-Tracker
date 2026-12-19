@@ -46,6 +46,7 @@ struct Config {
     bool overlayCopy = false;  // picture copied to the window (as under Wine), to try that mode on Windows
     bool statProbe = false;  // research: read the statistics of data/stat_probe.txt once, results to stat_probe_results.txt
     bool perfLog = false;
+    bool focusProbe = false;  // research: sample pause-map focus to focus_probe.txt
     bool blipProbe = false;  // research: log the game's own blips after load and pause-map closes, results to blip_probe.txt
     float menuOpacity      = 0.94f;
     int syncDelayMs        = 40;     // Pipeline latency compensation in ms (-50..150, live-tunable via '[' / ']')
