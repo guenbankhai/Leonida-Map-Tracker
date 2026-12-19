@@ -261,14 +261,14 @@ struct SharedBridge {
     int previousPinCap = -1;
     bool previousDimCollected = false;
 
-    void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false) {
+    void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false, bool force = false) {
         const int cap = std::max(0, blipCap.load(std::memory_order_relaxed));
         const bool incremental = cap == previousPinCap && targets.size() <= static_cast<size_t>(cap) &&
                                  previousPinTargets.size() <= static_cast<size_t>(cap);
         auto changes = diffPinTargets(previousPinTargets, targets);
         const bool orderChanged = !incremental && !std::equal(previousPinTargets.begin(), previousPinTargets.end(),
             targets.begin(), targets.end(), [](const auto& left, const auto& right) { return left.id == right.id; });
-        if (changes.empty() && !orderChanged && previousDimCollected == dimCollected && previousPinCap == cap) return;
+        if (!force && changes.empty() && !orderChanged && previousDimCollected == dimCollected && previousPinCap == cap) return;
 
         previousPinTargets = targets;
         previousPinCap = cap;

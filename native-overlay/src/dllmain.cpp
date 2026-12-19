@@ -553,13 +553,14 @@ void scriptMain() {
     constexpr uint32_t kSyncBuild = lmap::kKnownGameBuild;
     std::vector<uint32_t> scanHashes;
     std::vector<bool> scanByPosition;  // 'p' items: reported with the player position, never from the first pass
-    std::vector<bool> scanReported;
+    std::vector<bool> scanReported, scanAnswered;
     // Category counters (kind 'n'): the game counts finds per category, so a find whose id is
     // not in the table still shows there. When a counter rises by more than the known ids of
     // its category explain, the overlay ticks the nearest uncollected marker of the pool.
     struct CategoryCounter {
         uint32_t category = 0;
         std::string pool;
+        bool answered = false;
         int unexplained = 0;      // found in the category minus known ids found, as last settled
         bool pending = false;     // a rise seen at the end of the previous pass, to be confirmed
         double pendingWx = 0.0;
@@ -580,6 +581,7 @@ void scriptMain() {
                 }
             }
             scanReported.assign(scanHashes.size(), false);
+            scanAnswered.assign(scanHashes.size(), false);
             scanCategory.assign(scanHashes.size(), 0u);
             if (vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND)) {
                 for (const auto& item : gameItems.items()) {
@@ -627,6 +629,7 @@ void scriptMain() {
         char kind = 't';
         lmap::GameStat stat;
         bool reported = false;
+        bool answered = false;
         lmap::CounterRise counter;  // kinds x and y only
     };
     std::vector<StatItem> statItems;
@@ -936,11 +939,15 @@ void scriptMain() {
             scanBaselineDone = statBaselineDone = false;
             scanCursor = categoryCursor = statCursor = opCursor = kitCursor = 0;
             std::fill(scanReported.begin(), scanReported.end(), false);
+            std::fill(scanAnswered.begin(), scanAnswered.end(), false);
             std::fill(opReported.begin(), opReported.end(), false);
             std::fill(kitReported.begin(), kitReported.end(), false);
-            for (auto& counter : counters) counter.pending = counter.completeSent = false;
+            for (auto& counter : counters) {
+                counter.answered = counter.pending = counter.completeSent = false;
+                counter.unexplained = 0;
+            }
             for (auto& item : statItems) {
-                item.reported = false;
+                item.answered = item.reported = false;
                 item.counter = lmap::CounterRise{};
             }
             recentPath.clear();
@@ -1091,11 +1098,14 @@ void scriptMain() {
                 if (scanReported[scanCursor]) continue;
                 const uint32_t hash = scanHashes[scanCursor];
                 const int found = vh::invokeOr(-1, ID_COLLECTABLE_GET_NUM_FOUND, hash);
-                if (snapshotPending && found >= 0) answer(hash, found > 0);
+                if (found < 0) continue;
+                const bool hadAnswer = scanAnswered[scanCursor];
+                scanAnswered[scanCursor] = true;
+                if (snapshotPending) answer(hash, found > 0);
                 if (found > 0) {
                     scanReported[scanCursor] = true;
                     if (snapshotPending) continue;
-                    if (!scanByPosition[scanCursor] || !scanBaselineDone) {
+                    if (!scanByPosition[scanCursor] || !scanBaselineDone || !hadAnswer) {
                         // 'p' items found before this session: no position, only a learnt marker
                         // or a complete pool can tick them (overlay thread)
                         pushFoundOnce(scanHashes[scanCursor]);
@@ -1125,7 +1135,8 @@ void scriptMain() {
                         vh::log("Game sync: category %08X (%s) complete, its %d markers ticked",
                                 counter.category, counter.pool.c_str(), counter.poolSize);
                     }
-                    if (!scanBaselineDone) {
+                    if (!counter.answered) {
+                        counter.answered = true;
                         counter.unexplained = unexplained;
                         vh::log("Game sync: category %08X (%s): %d found, %d by known ids",
                                 counter.category, counter.pool.c_str(), found, known);
@@ -1271,10 +1282,11 @@ void scriptMain() {
                     continue;
                 }
                 if (!answered) continue;
+                const bool hadAnswer = std::exchange(item.answered, true);
                 item.reported = item.stat.done(static_cast<uint32_t>(value & 0xFFFFFFFFull));
                 if (snapshotPending) answer(item.hash, item.reported);
                 if (snapshotPending || !item.reported) continue;
-                if (!lmap::isPoolKind(item.kind) || !statBaselineDone || !syncPosition.valid) {
+                if (!lmap::isPoolKind(item.kind) || !statBaselineDone || !hadAnswer || !syncPosition.valid) {
                     pushFoundOnce(item.hash);
                 } else {
                     statFinds.add({item.hash, syncPosition.wx, syncPosition.wy, pathWithin(syncAt, 120000)});
