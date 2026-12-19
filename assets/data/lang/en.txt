@@ -9,7 +9,6 @@ teleport.not_ready = BlipMap: Cannot teleport (player ped not ready)
 ui.auto_sync_delay = Automatic Sync Delay
 ui.collect_sound = Sound When Collected
 ui.motion_sync_delay = Motion Sync Delay ([ / ])
-ui.native_map_marker_overlay = Native Map Marker Overlay
 ui.off = OFF
 ui.reset_offset_sync_delay = Reset Offset & Sync Delay
 ui.settings = Settings

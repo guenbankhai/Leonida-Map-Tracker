@@ -9,7 +9,6 @@ teleport.not_ready = BlipMap : personnage indisponible pour la téléportation
 ui.auto_sync_delay = Délai de synchro automatique
 ui.collect_sound = Son quand un point est collecté
 ui.motion_sync_delay = Délai de synchronisation ([ / ])
-ui.native_map_marker_overlay = Marqueurs sur la carte du jeu
 ui.off = Désactivé
 ui.reset_offset_sync_delay = Réinitialiser décalage et délai
 ui.settings = Réglages
