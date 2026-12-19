@@ -242,6 +242,16 @@ void Dataset::setAllCategories(bool enabled) {
     for (auto& c : categories) c.enabled = enabled;
 }
 
+Dataset::CategoryCount Dataset::countPinCategories(int pinMode) const {
+    CategoryCount count;
+    for (const auto& category : categories) {
+        if (category.pinMode != pinMode) continue;
+        ++count.total;
+        if (category.enabled) ++count.enabled;
+    }
+    return count;
+}
+
 void Dataset::toggleGroup(int groupIdx, int pinMode) {
     if (groupIdx < 0 || groupIdx >= static_cast<int>(groups.size())) return;
     const auto inMode = [&](int ci) { return pinMode < 0 || categories[ci].pinMode == pinMode; };
@@ -559,9 +569,10 @@ std::string MapDataStore::nearestKeyAlong(const std::vector<std::string>& keys,
 void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
                                       size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected,
                                       int pinMode, const std::unordered_set<int64_t>* gameDupes,
-                                      double offsetWx, double offsetWy) const {
+                                      double offsetWx, double offsetWy, PinExclusions* exclusions) const {
     out.clear();
-    if (maxCount == 0) return;
+    if (exclusions) *exclusions = {};
+    if (maxCount == 0 && !exclusions) return;
     std::vector<int> candidates;
     // World grid: only markers within the maxDist square can qualify.
     mapgenie.queryWorldRect(wx - maxDist - std::max(0.0, offsetWx), wy - maxDist - std::max(0.0, offsetWy),
@@ -569,15 +580,24 @@ void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
     for (int idx : candidates) {
         const Marker& m = mapgenie.markers[idx];
         if (m.catIndex < 0 || m.catIndex >= static_cast<int>(mapgenie.categories.size())) continue;
-        if (!mapgenie.categories[m.catIndex].enabled || (m.collectedCached && !withCollected)) continue;
-        if (pinMode >= 0 && mapgenie.categories[m.catIndex].pinMode != pinMode) continue;
-        if (pinMode == Config::kServicesPinMode &&
-            gameDupes && gameDupes->count(m.id)) continue;
+        const Category& cat = mapgenie.categories[m.catIndex];
+        if (pinMode >= 0 && cat.pinMode != pinMode) continue;
+        const bool filtered = !cat.enabled || (m.collectedCached && !withCollected);
+        const bool duplicate = !filtered && pinMode == Config::kServicesPinMode && gameDupes && gameDupes->contains(m.id);
+        if (!exclusions && (filtered || duplicate)) continue;
         const double pinX = m.wx + (m.positionOverridden ? 0.0 : offsetWx);
         const double pinY = m.wy + (m.positionOverridden ? 0.0 : offsetWy);
         const double dist = std::hypot(pinX - wx, pinY - wy);
         if (dist > maxDist) continue;
-        const Category& cat = mapgenie.categories[m.catIndex];
+        if (filtered) {
+            if (exclusions) ++exclusions->filtered;
+            continue;
+        }
+        if (duplicate) {
+            if (exclusions) ++exclusions->dupes;
+            continue;
+        }
+        if (maxCount == 0) continue;
         const CategoryGroup* group = cat.groupIndex >= 0 && cat.groupIndex < static_cast<int>(mapgenie.groups.size())
             ? &mapgenie.groups[cat.groupIndex] : nullptr;
         out.push_back({m.progressKey, pinX, pinY, dist, m.id, &cat, group, m.collectedCached, {idx}});

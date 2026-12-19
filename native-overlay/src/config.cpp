@@ -102,7 +102,6 @@ struct KeySlot {
 };
 constexpr KeySlot kKeySlots[kKeyActions] = {
     {&Config::menuKey, &Config::menuKeyName, "menu_key"},
-    {&Config::overlayToggleKey, &Config::overlayToggleKeyName, "overlay_toggle_key"},
     {&Config::quickCollectKey, &Config::quickCollectKeyName, "quick_collect_key"},
     {&Config::quickTeleportKey, &Config::quickTeleportKeyName, "quick_teleport_key"},
 };
@@ -132,7 +131,6 @@ void Config::resetKeys() {
 
 void Config::parseKeys() {
     menuKey          = parseKeyName(menuKeyName, 'N');
-    overlayToggleKey = parseKeyName(overlayToggleKeyName, 'O');
     quickCollectKey  = parseKeyName(quickCollectKeyName, 'C');
     quickTeleportKey = parseKeyName(quickTeleportKeyName, 'G');
 }
@@ -239,6 +237,7 @@ bool Config::save(const std::filesystem::path& iniPath, BackgroundWriter* writer
 
     f << "# BlipMap configuration (Native World Map Overlay - Keyboard & Mouse)\n";
     f << "# Hotkeys: A-Z, 0-9, F1-F12, Home, End, PageUp, PageDown, Tab, or none. Also chosen in the N menu settings\n";
+    f << "# Show or hide map pins in the menu settings\n";
     f << "# Live motion-sync tuning on native map: '[' (-5ms) and ']' (+5ms)\n\n";
     f << "[keys]\n";
     for (const auto& s : kKeySlots) f << s.iniKey << "=" << this->*s.name << "\n";

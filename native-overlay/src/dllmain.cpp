@@ -20,6 +20,7 @@
 #include <vector>
 #include "blip_pool_win.h"
 #include "game_build.h"
+#include "game_pin_icons.h"
 #include "event_work.h"
 #include "game_sync.h"
 #include "overlay_window.h"
@@ -52,8 +53,6 @@ void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExte
     const auto matches = [key](lmap::KeyAction action) { return key != 0 && key == g_bridge.hotkey(action); };
     if (matches(lmap::KeyAction::Menu)) {
         g_bridge.toggleMenuRequested.store(true, std::memory_order_release);
-    } else if (matches(lmap::KeyAction::Overlay)) {
-        g_bridge.toggleOverlayRequested.store(true, std::memory_order_release);
     } else if (g_bridge.nativeMapOpen.load(std::memory_order_relaxed) &&
                !g_bridge.menuOpen.load(std::memory_order_relaxed)) {
         if (matches(lmap::KeyAction::Collect)) {
@@ -260,12 +259,18 @@ bool fetchGameUi(vise_gameui_api_v1& ui) {
 // The overlay cuts the icons and the script makes them into game sprites a few per tick.
 class PinIconMaker {
 public:
-    void tick(uint64_t ticks, const lmap::TickBudget& budget) {
+    void tick(uint64_t ticks, const lmap::TickBudget& budget,
+              const std::unordered_map<uint32_t, size_t>& liveSprites) {
         if (m_asked != g_bridge.publishedIconRequest.load(std::memory_order_acquire) &&
             g_bridge.takePinIconsAsked(m_asked, m_icons)) {
-            m_next = 0;
+            m_next = m_iconsMade = 0;
             m_sprites.clear();
             m_askedTick = ticks;
+            m_full = false;
+            for (auto& slot : m_slots) {
+                slot.reserved = slot.hash != 0 && std::any_of(m_icons.begin(), m_icons.end(),
+                    [&](const auto& icon) { return icon.cell == slot.cell; });
+            }
         }
         if (m_asked == 0 || m_next > m_icons.size()) return;
         if (!m_ui.available && !m_gaveUp && ticks % 30 == 0) fetchTable();
@@ -277,8 +282,21 @@ public:
         }
         while (m_next < m_icons.size() && budget.available()) {
             const auto& icon = m_icons[m_next++];
+            const auto cached = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& slot) {
+                return slot.hash != 0 && slot.cell == icon.cell;
+            });
+            if (cached != m_slots.end()) {
+                ++m_iconsMade;
+                for (int id : icon.catIds) m_sprites[id] = cached->hash;
+                continue;
+            }
             if (m_full) continue;
-            const std::string name = "lmt_pin_" + std::to_string(icon.slot);
+            // A sprite name is shared across modes. Leave the image of every live blip intact.
+            const auto free = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& slot) {
+                return !slot.reserved && !liveSprites.contains(slot.hash);
+            });
+            if (free == m_slots.end()) continue;
+            const std::string name = "lmt_pin_" + std::to_string(free - m_slots.begin() + 1);
             vise_gameui_map_sprite_v1 sprite{};
             sprite.size = sizeof(sprite);
             sprite.name = name.c_str();
@@ -293,6 +311,8 @@ public:
                 m_full = status == VISE_ERR_OUT_OF_MEMORY;
                 continue;
             }
+            *free = {icon.cell, hash, true};
+            ++m_iconsMade;
             for (int id : icon.catIds) m_sprites[id] = hash;
         }
         if (m_next == m_icons.size()) finish();
@@ -348,13 +368,19 @@ private:
         vh::log("Game pins: VISE game UI table found (%u bytes)", ui.size);
     }
     void finish() {
-        vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_next, m_icons.size(), m_sprites.size());
+        vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_iconsMade, m_icons.size(), m_sprites.size());
         g_bridge.setPinIconsMade(m_asked, std::move(m_sprites));
         m_sprites.clear();
         m_icons.clear();
         m_next = 1;
     }
 
+    struct SpriteSlot {
+        std::array<int, 4> cell{};
+        uint32_t hash = 0;
+        bool reserved = false;
+    };
+    std::array<SpriteSlot, lmap::kPinIconSlots> m_slots{};
     vise_gameui_api_v1 m_ui{};
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> m_dimStyles;
     bool m_gaveUp = false;
@@ -362,7 +388,7 @@ private:
     uint64_t m_asked = 0;
     uint64_t m_askedTick = 0;
     std::vector<lmap::SharedBridge::PinIcon> m_icons;
-    size_t m_next = 0;
+    size_t m_next = 0, m_iconsMade = 0;
     std::unordered_map<int, uint32_t> m_sprites;
 };
 PinIconMaker g_pinIcons;
@@ -732,15 +758,26 @@ void scriptMain() {
     };
     lmap::LatestWork<PinStep> pinQueue;
     uint64_t plannedLoad = 0;
-    size_t selectionCursor = 0, selectedCount = 0;
-    bool selectPins = false;
+    lmap::PinBuildCounts pinCounts;
+    bool pinReportPending = false;
+    int liveMode = -1, plannedMode = -1;
+    std::vector<lmap::SharedBridge::GamePinTarget> selectedTargets;
+    std::unordered_set<uint64_t> wantedIds;
+    std::vector<PinStep> pinSteps;
+    std::optional<decltype(blips.begin())> planLive;
+    enum class PinPlanning { Idle, Select, Retire, Update };
+    PinPlanning pinPlanning = PinPlanning::Idle;
+    size_t selectionCursor = 0, updateCursor = 0, retiringPins = 0, newPinIds = 0;
     bool replanPins = false;
+    bool addingBeforeRemoval = false;
+    bool removeFirst = false;
     // Pin mutations pause while this cursor walks the live handles.
     bool validatePins = true;
     bool pinRebuildReportPending = false;
     std::optional<decltype(blips.begin())> validationCursor;
     lmap::MissingPinHandles missingPins;
     std::unordered_set<uint32_t> ownedHandles;
+    std::unordered_map<uint32_t, size_t> liveSprites;
     std::vector<int64_t> liveRemoved;
     std::vector<std::pair<int64_t, uint32_t>> liveAdded;
     uint64_t gameLoad = 0;
@@ -757,6 +794,8 @@ void scriptMain() {
     uint64_t blipSeenVersion = 0;
     const auto forgetBlip = [&](auto it) {
         ownedHandles.erase(static_cast<uint32_t>(it->second.handle));
+        if (const auto sprite = liveSprites.find(it->second.target.sprite);
+            sprite != liveSprites.end() && --sprite->second == 0) liveSprites.erase(sprite);
         liveRemoved.push_back(it->second.target.mapGenieId);
         blips.erase(it);
     };
@@ -954,7 +993,8 @@ void scriptMain() {
             saveWatch = {};
             g_bridge.blipCap.store(2500);
             pinQueue.replace({});
-            selectPins = false;
+            pinPlanning = PinPlanning::Idle;
+            planLive.reset();
             scanBaselineDone = statBaselineDone = false;
             scanCursor = categoryCursor = statCursor = opCursor = kitCursor = 0;
             std::fill(scanReported.begin(), scanReported.end(), false);
@@ -1506,11 +1546,13 @@ void scriptMain() {
         // Pin operations share the tick deadline with progress and pool work.
         const bool pinWorkAllowed = !loadPending && pedValidTicks > 120 && !tel.screenFadedOut && !mapOpen;
         const bool pinsReady = !snapshotPending && g_bridge.pinTargetsLoad.load(std::memory_order_acquire) == gameLoad &&
-            g_bridge.pinTargetsMapClose.load(std::memory_order_acquire) == mapCloses;
+            g_bridge.pinTargetsMapClose.load(std::memory_order_acquire) == mapCloses &&
+            g_bridge.pinTargetsIconRequest.load(std::memory_order_acquire) ==
+                g_bridge.publishedIconRequest.load(std::memory_order_acquire);
         const bool checkPins = pinWorkAllowed && validatePins;
         const bool hasPinRequest = blipSeenVersion != g_bridge.publishedPinVersion.load(std::memory_order_acquire);
         const bool pinWork = pinWorkAllowed && pinsReady &&
-            (hasPinRequest || plannedLoad != gameLoad || pinQueue.pending() || selectPins || replanPins);
+            (hasPinRequest || plannedLoad != gameLoad || pinQueue.pending() || pinPlanning != PinPlanning::Idle || replanPins);
         const bool iconWork = pinWorkAllowed && g_pinIcons.pending();
         const auto queueStart = measure && (checkPins || pinWork || iconWork) ? lmap::qpcNow() : 0;
         if (checkPins && !hasBlips) validatePins = false;
@@ -1527,11 +1569,20 @@ void scriptMain() {
                 pinRebuildReportPending = true;
             }
         }
-        if (pinWork && hasBlips && !validatePins && budget.available()) {
+        if (pinWork && !validatePins && budget.available()) {
             bool incremental = false;
-            const bool newTargets = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, &dimCollected,
-                                                                &targetChanges, &incremental);
-            if (newTargets && incremental && !replanPins && !selectPins && !pinQueue.pending() && plannedLoad == gameLoad) {
+            const bool newTargets = g_bridge.takeGamePinTargets(blipSeenVersion, blipTargets, pinCounts, dimCollected,
+                                                                targetChanges, incremental);
+            if (newTargets) {
+                pinReportPending = true;
+                removeFirst = false;
+            }
+            if (!hasBlips) {
+                plannedLoad = gameLoad;
+                replanPins = false;
+            } else if (newTargets && incremental && !replanPins && pinPlanning == PinPlanning::Idle &&
+                       !pinQueue.pending() && plannedLoad == gameLoad && liveMode == pinCounts.mode) {
+                addingBeforeRemoval = false;
                 std::vector<PinStep> steps;
                 steps.reserve(targetChanges.size() * 2);
                 for (const auto& change : targetChanges) {
@@ -1545,11 +1596,16 @@ void scriptMain() {
                     if (change.target) steps.push_back({change.id, &*change.target});
                 }
                 pinQueue.replace(std::move(steps));
-            } else if (newTargets || (!selectPins && (replanPins || plannedLoad != gameLoad))) {
+            } else if (newTargets || replanPins || (pinPlanning == PinPlanning::Idle && plannedLoad != gameLoad)) {
                 replanPins = false;
-                selectPins = true;
-                selectionCursor = selectedCount = 0;
+                addingBeforeRemoval = false;
+                pinPlanning = PinPlanning::Select;
+                selectionCursor = updateCursor = retiringPins = newPinIds = 0;
                 pinQueue.replace({});
+                selectedTargets.clear();
+                wantedIds.clear();
+                pinSteps.clear();
+                planLive.reset();
             }
             const auto prepareDim = [&](lmap::SharedBridge::GamePinTarget& target) {
                 if (!target.dimmed) return true;
@@ -1565,40 +1621,52 @@ void scriptMain() {
                 target.dimStyle = g_pinIcons.dimStyle(target.style ? target.style : defaultStyle, target.sprite);
                 return target.dimStyle && !refusedDimStyles.contains(target.dimStyle);
             };
-            if (selectPins) {
-                const auto cap = static_cast<size_t>(std::max(0, g_bridge.blipCap.load()));
-                const bool needsSelection = dimCollected && blipTargets.size() > cap;
-                if (needsSelection) {
-                    while (selectionCursor < blipTargets.size() && selectedCount < cap && budget.available()) {
-                        auto target = blipTargets[selectionCursor++];
-                        if (prepareDim(target)) blipTargets[selectedCount++] = target;
-                    }
+            const auto cap = static_cast<size_t>(std::max(0, g_bridge.blipCap.load()));
+            if (pinPlanning == PinPlanning::Select) {
+                while (selectionCursor < blipTargets.size() && selectedTargets.size() < cap && budget.available()) {
+                    auto target = blipTargets[selectionCursor++];
+                    if (!prepareDim(target)) continue;
+                    selectedTargets.push_back(target);
+                    wantedIds.insert(target.id);
                 }
-                if (!needsSelection || selectionCursor == blipTargets.size() || selectedCount == cap) {
-                    if (needsSelection) blipTargets.resize(selectedCount);
-                    std::unordered_map<uint64_t, const lmap::SharedBridge::GamePinTarget*> wanted;
-                    wanted.reserve(blipTargets.size());
-                    for (const auto& target : blipTargets) wanted.emplace(target.id, &target);
-                    std::vector<PinStep> steps;
-                    steps.reserve(blips.size() + blipTargets.size());
-                    for (const auto& [id, live] : blips) {
-                        const auto it = wanted.find(id);
-                        const auto* target = it == wanted.end() ? nullptr : it->second;
-                        const auto change = lmap::pinDelta(live.target, target);
-                        if (change == lmap::PinDelta::Replace || change == lmap::PinDelta::Remove)
-                            steps.push_back({id, nullptr});
-                        else if (change == lmap::PinDelta::Restyle)
-                            steps.push_back({id, target});
+                if (selectionCursor == blipTargets.size() || selectedTargets.size() == cap) {
+                    pinPlanning = PinPlanning::Retire;
+                    planLive = blips.begin();
+                    pinSteps.reserve(blips.size() + selectedTargets.size() * 2);
+                }
+            }
+            if (pinPlanning == PinPlanning::Retire) {
+                while (*planLive != blips.end() && budget.available()) {
+                    const auto id = (*planLive)++->first;
+                    if (!wantedIds.contains(id)) pinSteps.push_back({id, nullptr});
+                }
+                if (*planLive == blips.end()) {
+                    retiringPins = pinSteps.size();
+                    pinPlanning = PinPlanning::Update;
+                    planLive.reset();
+                }
+            }
+            if (pinPlanning == PinPlanning::Update) {
+                while (updateCursor < selectedTargets.size() && budget.available()) {
+                    const auto& target = selectedTargets[updateCursor++];
+                    const auto it = blips.find(target.id);
+                    if (it == blips.end()) {
+                        ++newPinIds;
+                        pinSteps.push_back({target.id, &target});
+                        continue;
                     }
-                    for (const auto& target : blipTargets) {
-                        const auto it = blips.find(target.id);
-                        if (it == blips.end() || lmap::pinDelta(it->second.target, &target) == lmap::PinDelta::Replace)
-                            steps.push_back({target.id, &target});
-                    }
-                    pinQueue.replace(std::move(steps));
+                    const auto change = lmap::pinDelta(it->second.target, &target);
+                    if (change == lmap::PinDelta::Replace) pinSteps.push_back({target.id, nullptr});
+                    if (change != lmap::PinDelta::Keep) pinSteps.push_back({target.id, &target});
+                }
+                if (updateCursor == selectedTargets.size()) {
+                    const bool switching = liveMode != pinCounts.mode || plannedMode != pinCounts.mode;
+                    addingBeforeRemoval = lmap::orderPinSwap(pinSteps, retiringPins,
+                        switching && !removeFirst, blips.size(), newPinIds, cap);
+                    plannedMode = pinCounts.mode;
+                    pinQueue.replace(std::move(pinSteps));
                     plannedLoad = gameLoad;
-                    selectPins = false;
-                    replanPins = false;
+                    pinPlanning = PinPlanning::Idle;
                 }
             }
             pinQueue.run(budget, [&](const PinStep& step) {
@@ -1636,6 +1704,12 @@ void scriptMain() {
                     exists = blipExists(handle);
                 }
                 if (!exists) {
+                    if (addingBeforeRemoval) {
+                        // The game pool has less room than the mod's cap. Retry after retiring the old mode.
+                        vh::log("Game pins: the game pool refused overlap, retiring the old mode first");
+                        removeFirst = replanPins = true;
+                        return false;
+                    }
                     const int took = static_cast<int>(blips.size());
                     if (took < 300) {
                         vh::log("Game pins: the game refused a blip after %d", took);
@@ -1654,6 +1728,7 @@ void scriptMain() {
                     setBlipDetails(handle, target);
                 }
                 blips.emplace(step.id, LiveBlip{handle, target});
+                if (target.sprite != 0) ++liveSprites[target.sprite];
                 if (pinRebuildReportPending) missingPins.created(step.id);
                 ownedHandles.insert(static_cast<uint32_t>(handle));
                 liveAdded.emplace_back(target.mapGenieId, static_cast<uint32_t>(handle));
@@ -1665,12 +1740,19 @@ void scriptMain() {
             liveAdded.clear();
             liveRemoved.clear();
         }
-        if (iconWork && (!pinsReady || (!pinQueue.pending() && !selectPins)) && budget.available()) g_pinIcons.tick(ticks, budget);
-        const bool pinsSettled = pinsReady && !validatePins && (!hasBlips || (plannedLoad == gameLoad &&
-            !replanPins && !selectPins && !pinQueue.pending() &&
+        if (iconWork && budget.available()) g_pinIcons.tick(ticks, budget, liveSprites);
+        const bool pinsSettled = pinsReady && !validatePins && plannedLoad == gameLoad &&
+            !replanPins && pinPlanning == PinPlanning::Idle && !pinQueue.pending() &&
             g_bridge.pinTargetsCap.load(std::memory_order_acquire) == g_bridge.blipCap.load() &&
-            blipSeenVersion == g_bridge.publishedPinVersion.load(std::memory_order_acquire)));
+            blipSeenVersion == g_bridge.publishedPinVersion.load(std::memory_order_acquire);
         if (pinWorkAllowed && pinsSettled) {
+            liveMode = pinCounts.mode;
+            if (pinReportPending || pinRebuildReportPending) {
+                vh::log("Pins: mode %s, target %zu, live %zu, hidden by dupes %zu, hidden by filter %zu",
+                        lmap::Config::pinModeName(pinCounts.mode), pinCounts.target, blips.size(),
+                        pinCounts.dupes, pinCounts.filtered);
+                pinReportPending = false;
+            }
             if (pinRebuildReportPending) {
                 vh::log("Pins: rebuilt %zu of %zu", missingPins.rebuilt(), missingPins.checked());
                 missingPins = {};

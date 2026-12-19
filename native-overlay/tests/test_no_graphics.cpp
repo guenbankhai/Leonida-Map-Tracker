@@ -131,11 +131,16 @@ int main(int argc, char** argv) {
     CHECK(iconsVersion != 0 && !requested.empty());
     bridge.setPinIconsMade(iconsVersion, std::move(sprites));
     std::vector<lmap::SharedBridge::GamePinTarget> blips;
-    bridge.takeGamePinTargets(seen, blips);
+    lmap::PinBuildCounts counts;
+    std::vector<lmap::SharedBridge::TargetChange> changes;
+    bool dim = false, incremental = false;
+    const auto takeTargets = [&] { return bridge.takeGamePinTargets(seen, blips, counts, dim, changes, incremental); };
+    takeTargets();
     CHECK(blips.empty() && bridge.pinTargetsLoad.load() == 0);
     bridge.finishLoad(1, std::nullopt);  // stand in for the game script finishing the load
-    pumpFor(2.5, [&] { return bridge.takeGamePinTargets(seen, blips) && !blips.empty(); });
+    pumpFor(2.5, [&] { return takeTargets() && !blips.empty(); });
     CHECK(blips.size() > 5);
+    CHECK(counts.mode == 1 && counts.target == blips.size());
     CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
 
     pumpFor(9.0);

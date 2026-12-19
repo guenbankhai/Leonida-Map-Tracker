@@ -78,7 +78,7 @@ public:
     void onLButtonUp(OverlayAppState& st);
     bool draggingPanel() const { return m_draggedPanel != DraggedPanel::None; }
     void onMouseWheel(OverlayAppState& st, float x, float y, int delta);
-    void onKeyDown(OverlayAppState& st, SharedBridge& bridge, WPARAM vk);
+    void onKeyDown(OverlayAppState& st, WPARAM vk);
 
 private:
     void executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId);
@@ -106,13 +106,11 @@ private:
     float m_dragOffsetY = 0.0f;
 
     KeyPress m_prevMenuKey;
-    KeyPress m_prevOverlayKey;
     KeyPress m_prevCollectKey;
     KeyPress m_prevTeleportKey;
     KeyPress m_prevSyncMinusKey;
     KeyPress m_prevSyncPlusKey;
     KeyWays m_waysMenu;
-    KeyWays m_waysOverlay;
     KeyWays m_waysCollect;
     KeyWays m_waysTeleport;
     KeyWays m_waysSync;

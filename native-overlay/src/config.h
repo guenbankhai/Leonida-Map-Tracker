@@ -12,7 +12,7 @@ namespace lmap {
 class BackgroundWriter;
 
 // What has a key of its own, chosen in the settings
-enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Count };
+enum class KeyAction : int { Menu, Collect, Teleport, Count };
 constexpr int kKeyActions = static_cast<int>(KeyAction::Count);
 
 enum class PinInfo { Simple, Full };
@@ -20,11 +20,9 @@ enum class CollectedDisplay { Hide, Dim };
 
 struct Config {
     UINT menuKey          = 'N';     // Open/close Control Menu
-    UINT overlayToggleKey = 'O';     // Show/hide markers on native game map
     UINT quickCollectKey  = 'C';     // Toggle collected on hovered marker (on native map)
     UINT quickTeleportKey = 'G';     // Teleport to hovered marker (on native map)
     std::string menuKeyName          = "N";
-    std::string overlayToggleKeyName = "O";
     std::string quickCollectKeyName  = "C";
     std::string quickTeleportKeyName = "G";
 

@@ -25,7 +25,6 @@ input.key_press = Нажмите новую клавишу
 input.key_used = Уже занято другим действием
 input.key_refused = Здесь это использовать нельзя
 ui.key_menu = Открыть меню
-ui.key_overlay = Показать / скрыть метки
 ui.key_collect = Отметить метку
 ui.key_teleport = Телепорт
 ui.keys_reset = Сбросить клавиши

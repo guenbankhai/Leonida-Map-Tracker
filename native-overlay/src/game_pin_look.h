@@ -8,6 +8,7 @@ namespace lmap::pin_look {
 // Reference pixels become DIPs by scaling by the viewport height / 1041.
 constexpr float referenceHeight = 1041.0f;
 constexpr unsigned text = 0xF9F9F9, panel = 0x20202C, pink = 0xFD8AB4;
+constexpr unsigned warning = 0xFFC477;
 constexpr unsigned muted = 0xA5A3A6, switchEdge = 0x25222F, highlightEnd = 0x6E6B72;
 constexpr float panelAlpha = 0.96f, dividerAlpha = 0.13f, thumbAlpha = 0.22f;
 constexpr float tabFillAlpha = 0.09f, tabEdgeAlpha = 0.20f, switchOffAlpha = 0.30f;

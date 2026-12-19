@@ -127,7 +127,6 @@ struct SharedBridge {
 
 
     std::atomic<bool> toggleMenuRequested{false};
-    std::atomic<bool> toggleOverlayRequested{false};
     std::atomic<bool> quickCollectRequested{false};
     std::atomic<UINT> quickTeleportRequested{0};
     std::atomic<int>  syncDelayNudge{0};  // +/- steps from '[' and ']' hotkeys
@@ -211,7 +210,7 @@ struct SharedBridge {
     // Game pins: the overlay thread cuts the icons of the shown pin mode, the script thread makes them
     // map sprites of the game (VISE) and answers the sprite of each category.
     struct PinIcon {
-        int slot = 0;               // sprite name lmt_pin_<slot>, shared by the modes
+        std::array<int, 4> cell{};   // source rectangle in the atlas
         std::vector<int> catIds;    // MapGenie categories drawn with it
         int width = 0;
         int height = 0;
@@ -257,46 +256,47 @@ struct SharedBridge {
     std::vector<GamePinTarget> gamePinTargets;
     std::vector<TargetChange> gamePinChanges;
     uint64_t gamePinsVersion = 0;
+    PinBuildCounts gamePinCounts;
     bool gamePinsDimCollected = false;
     bool gamePinsIncremental = false;
     std::atomic<uint64_t> publishedPinVersion{0};
+    std::atomic<uint64_t> pinTargetsIconRequest{0};
 
     // Only the overlay publishes. It compares against its own last desired state, while the
     // script is free to consume the latest snapshot even if it missed an intermediate version.
     std::vector<GamePinTarget> previousPinTargets;
     int previousPinCap = -1;
-    bool previousDimCollected = false;
+    int previousPinMode = -1;
 
-    void setGamePinTargets(std::vector<GamePinTarget>&& targets, bool dimCollected = false, bool force = false) {
+    void setGamePinTargets(std::vector<GamePinTarget>&& targets, PinBuildCounts counts, bool dimCollected, bool newLoad) {
         const int cap = std::max(0, blipCap.load(std::memory_order_relaxed));
-        const bool incremental = cap == previousPinCap && targets.size() <= static_cast<size_t>(cap) &&
+        const bool incremental = !newLoad && counts.mode == previousPinMode && cap == previousPinCap && targets.size() <= static_cast<size_t>(cap) &&
                                  previousPinTargets.size() <= static_cast<size_t>(cap);
         auto changes = diffPinTargets(previousPinTargets, targets);
-        const bool orderChanged = !incremental && !std::equal(previousPinTargets.begin(), previousPinTargets.end(),
-            targets.begin(), targets.end(), [](const auto& left, const auto& right) { return left.id == right.id; });
-        if (!force && changes.empty() && !orderChanged && previousDimCollected == dimCollected && previousPinCap == cap) return;
 
         previousPinTargets = targets;
         previousPinCap = cap;
-        previousDimCollected = dimCollected;
+        previousPinMode = counts.mode;
         std::lock_guard lock(gamePinsMtx);
         gamePinTargets = std::move(targets);
         gamePinChanges = std::move(changes);
+        gamePinCounts = counts;
         gamePinsDimCollected = dimCollected;
         gamePinsIncremental = incremental;
         publishedPinVersion.store(++gamePinsVersion, std::memory_order_release);
     }
 
     // A delta is valid when the script has seen the immediately preceding version.
-    bool takeGamePinTargets(uint64_t& seen, std::vector<GamePinTarget>& out, bool* dimCollected = nullptr,
-                            std::vector<TargetChange>* changes = nullptr, bool* incremental = nullptr) {
+    bool takeGamePinTargets(uint64_t& seen, std::vector<GamePinTarget>& out, PinBuildCounts& counts,
+                            bool& dimCollected, std::vector<TargetChange>& changes, bool& incremental) {
         std::lock_guard lock(gamePinsMtx);
         if (seen == gamePinsVersion) return false;
-        if (incremental) *incremental = gamePinsIncremental && seen + 1 == gamePinsVersion;
+        incremental = gamePinsIncremental && seen + 1 == gamePinsVersion;
         seen = gamePinsVersion;
         out = std::move(gamePinTargets);
-        if (dimCollected) *dimCollected = gamePinsDimCollected;
-        if (changes) *changes = std::move(gamePinChanges);
+        counts = gamePinCounts;
+        dimCollected = gamePinsDimCollected;
+        changes = std::move(gamePinChanges);
         return true;
     }
 

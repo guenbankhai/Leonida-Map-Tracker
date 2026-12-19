@@ -320,7 +320,8 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
         dc->FillRectangle(r, m_brush.Get());
         m_brush->SetColor(raw(0xFFFFFF, tabEdgeAlpha));
         dc->DrawRectangle(r, m_brush.Get());
-        if (hovered) drawPinHighlight(dc, r);
+        const bool pinStatus = st.settingsShown && row.settingId == SET_OVERLAY_ENABLED;
+        if (hovered && !pinStatus) drawPinHighlight(dc, r);
         if (active) {
             m_brush->SetColor(raw(pink));
             dc->FillRectangle(D2D1::RectF(r.left, r.bottom - ruleHeight, r.right, r.bottom), m_brush.Get());
@@ -421,7 +422,7 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
             const char* key = nullptr;
             if (id >= SET_KEY_0 && id < SET_KEY_0 + kKeyActions) {
                 constexpr const char* keyLabels[kKeyActions] = {
-                    "ui.key_menu", "ui.key_overlay", "ui.key_collect", "ui.key_teleport"
+                    "ui.key_menu", "ui.key_collect", "ui.key_teleport"
                 };
                 const int action = id - SET_KEY_0;
                 const auto binding = static_cast<KeyAction>(action);
@@ -432,9 +433,23 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
                 label(value, valueRight - 100.0f, valueRight, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
                 continue;
             }
+            if (pinStatus) {
+                const auto [enabled, total] = ds.countPinCategories(st.cfg.pinMode);
+                const bool on = st.cfg.overlayEnabled;
+                const auto color = raw(!on || enabled == 0 ? warning : text);
+                const float captionRight = valueRight - switchWidth - switchGap;
+                const std::wstring details = std::wstring(tr(st, modeKeys[st.cfg.pinMode])) + L" \u00B7 " +
+                    std::to_wstring(enabled) + L"/" + std::to_wstring(total) + L" " + tr(st, "pins.categories");
+                drawPinText(dc, tr(st, on ? "pins.status.on" : "pins.status.off"),
+                            D2D1::RectF(labelX, r.top + 3, captionRight, mid + 3),
+                            m_pinRow.Get(), rowTracking, color);
+                drawPinText(dc, details, D2D1::RectF(labelX, mid - 3, captionRight, r.bottom - 3),
+                            m_pinRow.Get(), rowTracking, color);
+                drawPinSwitch(dc, valueRight, mid, on);
+                continue;
+            }
             bool on = false;
             switch (id) {
-                case SET_OVERLAY_ENABLED: key = "ui.native_map_marker_overlay"; on = st.cfg.overlayEnabled; break;
                 case SET_GAME_SYNC: key = "ui.sync_collected_items_from_game"; on = st.cfg.gameSync; break;
                 case SET_COLLECT_SOUND: key = "ui.collect_sound"; on = st.cfg.collectSound; break;
                 case SET_AUTO_SYNC: key = "ui.auto_sync_delay"; on = st.cfg.autoSync; break;

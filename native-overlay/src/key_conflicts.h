@@ -23,7 +23,6 @@ inline bool trueKeysUses(UINT vk, bool onMap) {
 inline std::string keysSharedWithTrueKeys(const Config& cfg) {
     const struct { UINT vk; const std::string& name; bool mapOnly; } keys[] = {
         {cfg.menuKey, cfg.menuKeyName, false},
-        {cfg.overlayToggleKey, cfg.overlayToggleKeyName, false},
         {cfg.quickCollectKey, cfg.quickCollectKeyName, true},
         {cfg.quickTeleportKey, cfg.quickTeleportKeyName, true},
     };

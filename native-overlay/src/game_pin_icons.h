@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
-#include <tuple>
+#include <array>
 #include <vector>
 #include "map_data.h"
 #include "shared_state.h"
@@ -14,8 +14,7 @@
 namespace lmap {
 
 // Game pins: the MapGenie icon of each category of a pin mode, cut from icons/mapgenie_atlas.png at
-// half size, one icon per distinct atlas cell. The game keeps 64 sprite names per session (VISE), so
-// the modes share the slots: a slot takes the image of the shown mode.
+// half size, one icon per distinct atlas cell. VISE keeps at most 64 sprite names per session.
 constexpr size_t kPinIconSlots = 64;
 
 struct RgbaImage {
@@ -72,13 +71,13 @@ inline RgbaImage halveRgbaRect(const RgbaImage& atlas, const IconRect& r) {
     return out;
 }
 
-// The icons of one pin mode, in the order of the data, at most kPinIconSlots; slots from 1
+// The icons of one pin mode, in the order of the data, at most kPinIconSlots
 inline std::vector<SharedBridge::PinIcon> cutPinIcons(const Dataset& mapgenie, int mode, const RgbaImage& atlas) {
     std::vector<SharedBridge::PinIcon> icons;
-    std::map<std::tuple<int, int, int, int>, size_t> byCell;
+    std::map<std::array<int, 4>, size_t> byCell;
     for (const auto& c : mapgenie.categories) {
         if (c.pinMode != mode || !c.iconRect.valid()) continue;
-        const auto cell = std::make_tuple(c.iconRect.x, c.iconRect.y, c.iconRect.w, c.iconRect.h);
+        const std::array cell{c.iconRect.x, c.iconRect.y, c.iconRect.w, c.iconRect.h};
         const auto it = byCell.find(cell);
         if (it != byCell.end()) {
             icons[it->second].catIds.push_back(c.id);
@@ -88,7 +87,7 @@ inline std::vector<SharedBridge::PinIcon> cutPinIcons(const Dataset& mapgenie, i
         RgbaImage half = halveRgbaRect(atlas, c.iconRect);
         if (half.pixels.empty()) continue;
         SharedBridge::PinIcon icon;
-        icon.slot = static_cast<int>(icons.size()) + 1;
+        icon.cell = cell;
         icon.catIds.push_back(c.id);
         icon.width = half.width;
         icon.height = half.height;

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -118,6 +119,20 @@ std::vector<PinChange<Pin>> diffPinTargets(const std::vector<Pin>& before, const
     }
     for (const auto& entry : previous) changes.push_back({entry.first, std::nullopt});
     return changes;
+}
+
+struct PinBuildCounts {
+    int mode = -1;
+    size_t target = 0, dupes = 0, filtered = 0;
+};
+
+// Replacement pairs already remove their own handle before creating its replacement.
+template<class Step>
+bool orderPinSwap(std::vector<Step>& steps, size_t retiring, bool switchingMode,
+                  size_t live, size_t newIds, size_t cap) {
+    const bool overlap = switchingMode && live <= cap && newIds <= cap - live;
+    if (overlap) std::rotate(steps.begin(), steps.begin() + retiring, steps.end());
+    return overlap && retiring != 0;
 }
 
 // A step may finish one indivisible operation after the deadline. A replacement

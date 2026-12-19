@@ -639,9 +639,9 @@ void OverlayWindow::threadMain() {
 
     if (!initGraphics(initW, initH)) vh::log("Overlay: the graphics could not be prepared, no map or menu from this mod until they are");
 
-    vh::log("BlipMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, copy=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
+    vh::log("BlipMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, copy=%d, syncDelay=%dms). Menu=%s",
             m_width, m_height, m_dpi, m_frameLatencyWaitable ? 1 : 0, m_copyMode ? 1 : 0, m_state.cfg.syncDelayMs,
-            m_state.cfg.menuKeyName.c_str(), m_state.cfg.overlayToggleKeyName.c_str());
+            m_state.cfg.menuKeyName.c_str());
 
     auto lastTime = std::chrono::steady_clock::now();
     MapProjectionExtent projectionExtent;
@@ -1030,7 +1030,7 @@ void OverlayWindow::threadMain() {
             }
         }
 
-        if (m_bridge && !mapOpen && pinIconMode != m_state.cfg.pinMode) {
+        if (m_bridge && !mapOpen && m_state.cfg.overlayEnabled && pinIconMode != m_state.cfg.pinMode) {
             pinIconMode = m_state.cfg.pinMode;
             pinIconAsked = m_bridge->askPinIcons(std::vector<SharedBridge::PinIcon>(modeIcons[pinIconMode]));
             pinsDirty = true;
@@ -1057,18 +1057,24 @@ void OverlayWindow::threadMain() {
                 seenCap = cap;
                 pinsDirty = true;
             }
-            const bool readyToPublish = gameLoads != 0 && pinsDirty && tel.valid && !mapOpen &&
-                pinIconMode == m_state.cfg.pinMode &&
+            const int mode = m_state.cfg.pinMode;
+            const bool enabled = m_state.cfg.overlayEnabled;
+            const bool iconsReady = pinIconMode == mode &&
                 m_bridge->publishedIconsMade.load(std::memory_order_acquire) == pinIconAsked;
+            const bool readyToPublish = gameLoads != 0 && pinsDirty && tel.valid && !mapOpen && (!enabled || iconsReady);
             const bool newLoad = m_bridge->pinTargetsLoad.load(std::memory_order_relaxed) != gameLoads;
-            if (readyToPublish && m_state.cfg.overlayEnabled) {
-                m_bridge->pinIconsMade(pinSprites);
-                // With dim on, the script thread applies the budget after checking which styles are available.
-                const size_t pinCap = dimCollected ? m_state.data.mapgenie.markers.size()
-                    : static_cast<size_t>(std::max(0, cap));
+            if (readyToPublish) {
+                if (enabled) m_bridge->pinIconsMade(pinSprites);
+                // With dim on, the script thread applies the cap after checking which styles are available.
+                size_t pinCap = 0;
+                if (enabled) {
+                    pinCap = dimCollected ? m_state.data.mapgenie.markers.size()
+                                          : static_cast<size_t>(std::max(0, cap));
+                }
+                MapDataStore::PinExclusions exclusions;
                 m_state.data.nearestUncollected(tel.wx, tel.wy, 1.0e7, pinCap,
-                                                pinCandidates, dimCollected, m_state.cfg.pinMode, &gameDupes,
-                                                m_state.cfg.offsetWx, m_state.cfg.offsetWy);
+                                                pinCandidates, dimCollected, mode, &gameDupes,
+                                                m_state.cfg.offsetWx, m_state.cfg.offsetWy, &exclusions);
                 std::vector<SharedBridge::GamePinTarget> targets;
                 targets.reserve(pinCandidates.size());
                 for (const auto& candidate : pinCandidates) {
@@ -1090,13 +1096,10 @@ void OverlayWindow::threadMain() {
                     }
                     targets.push_back(target);
                 }
-                m_bridge->setGamePinTargets(std::move(targets), dimCollected, newLoad);
+                const PinBuildCounts counts{mode, targets.size(), exclusions.dupes, exclusions.filtered};
+                m_bridge->setGamePinTargets(std::move(targets), counts, enabled && dimCollected, newLoad);
                 pinsDirty = false;
-            } else if (readyToPublish) {
-                m_bridge->setGamePinTargets({}, false, newLoad);
-                pinsDirty = false;
-            }
-            if (readyToPublish) {
+                m_bridge->pinTargetsIconRequest.store(pinIconAsked, std::memory_order_release);
                 m_bridge->pinTargetsLoad.store(gameLoads, std::memory_order_release);
                 m_bridge->pinTargetsCap.store(cap, std::memory_order_release);
                 m_bridge->pinTargetsMapClose.store(m_bridge->nativeMapCloses.load(std::memory_order_relaxed),
@@ -1302,7 +1305,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 const bool repeat = (lParam & (1 << 30)) != 0;
                 if (repeat && !repeatsWhileHeld(wParam)) return 0;
                 m_redraw.reset();
-                m_input.onKeyDown(m_state, *m_bridge, wParam);
+                m_input.onKeyDown(m_state, wParam);
                 return 0;
             }
             break;

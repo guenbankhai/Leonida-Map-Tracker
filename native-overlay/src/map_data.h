@@ -94,6 +94,8 @@ struct Dataset {
     const RegionLabel* nearestRegion(double tx, double ty) const;
     void applyPresetCoreCollectibles();
     void setAllCategories(bool enabled);
+    struct CategoryCount { size_t enabled = 0, total = 0; };
+    CategoryCount countPinCategories(int pinMode) const;
     // Shows or hides the whole group, or only its categories of this pin mode (>= 0)
     void toggleGroup(int groupIdx, int pinMode = -1);
     void recountCollected(const ProgressStore& progress);
@@ -165,11 +167,13 @@ public:
         bool collected = false;
         MarkerRef ref;
     };
+    struct PinExclusions { size_t dupes = 0, filtered = 0; };
     // pinMode >= 0: only the categories of that pin mode (game pins)
     void nearestUncollected(double wx, double wy, double maxDist,
                             size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false,
                             int pinMode = -1, const std::unordered_set<int64_t>* gameDupes = nullptr,
-                            double offsetWx = 0.0, double offsetWy = 0.0) const;
+                            double offsetWx = 0.0, double offsetWy = 0.0,
+                            PinExclusions* exclusions = nullptr) const;
     MarkerRef pickWaypointTarget(double wx, double wy, int pinMode,
                                  const std::unordered_set<int64_t>* gameDupes = nullptr,
                                  double offsetWx = 0.0, double offsetWy = 0.0) const;

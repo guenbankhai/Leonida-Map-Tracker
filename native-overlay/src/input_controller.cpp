@@ -263,10 +263,6 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         m_waysMenu.take(KeyWays::ViceHook, st.animTime)) {
         if (m_onToggleMenu) m_onToggleMenu(!st.menuOpen);
     }
-    if (bridge.toggleOverlayRequested.exchange(false) && hotkeysEnabled &&
-        m_waysOverlay.take(KeyWays::ViceHook, st.animTime)) {
-        executeButton(st, bridge, SET_OVERLAY_ENABLED);
-    }
     const bool hookCollect = bridge.quickCollectRequested.exchange(false);
     int syncSteps = bridge.syncDelayNudge.exchange(0);
     if (syncSteps != 0 && hotkeysEnabled && st.nativeMap.active && !st.menuOpen && m_waysSync.take(KeyWays::ViceHook, st.animTime)) {
@@ -347,9 +343,6 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         if (keyEdge(st.cfg.menuKey, m_prevMenuKey) && m_waysMenu.take(KeyWays::Own, st.animTime)) {
             if (m_onToggleMenu) m_onToggleMenu(true);
         }
-        if (keyEdge(st.cfg.overlayToggleKey, m_prevOverlayKey) && m_waysOverlay.take(KeyWays::Own, st.animTime)) {
-            executeButton(st, bridge, SET_OVERLAY_ENABLED);
-        }
         if (st.nativeMap.active && keyEdge(st.cfg.quickCollectKey, m_prevCollectKey) && m_waysCollect.take(KeyWays::Own, st.animTime)) {
             performQuickCollect(st);
         }
@@ -360,7 +353,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             nudgeSyncDelay(st, +1);
         }
     } else {
-        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey,
+        for (KeyPress* key : {&m_prevMenuKey, &m_prevCollectKey,
                               &m_prevSyncMinusKey, &m_prevSyncPlusKey}) key->ignoreHeld();
     }
 }
@@ -458,14 +451,12 @@ void InputController::onMouseWheel(OverlayAppState& st, float x, float y, int de
     }
 }
 
-void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, WPARAM vk) {
+void InputController::onKeyDown(OverlayAppState& st, WPARAM vk) {
     if (st.keyCapture >= 0) return captureKey(st, static_cast<UINT>(vk));
     if (st.animTime < st.keyQuietUntil) return;
     if (vk == VK_ESCAPE || (st.cfg.menuKey != 0 && vk == st.cfg.menuKey)) {
         if (vk != VK_ESCAPE && !m_waysMenu.take(KeyWays::Own, st.animTime)) return;
         if (m_onToggleMenu) m_onToggleMenu(false);
-    } else if (st.cfg.overlayToggleKey != 0 && vk == st.cfg.overlayToggleKey) {
-        if (m_waysOverlay.take(KeyWays::Own, st.animTime)) executeButton(st, bridge, SET_OVERLAY_ENABLED);
     } else if (vk != 0 && vk == st.cfg.quickCollectKey && st.nativeMap.active && st.cfg.overlayEnabled) {
         performQuickCollect(st);
     } else if (vk == VK_OEM_4 || vk == VK_OEM_6) {

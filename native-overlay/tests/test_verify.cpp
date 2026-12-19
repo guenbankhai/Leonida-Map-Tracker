@@ -98,7 +98,6 @@ int main(int argc, char** argv) {
     cfg.parseKeys();
     CHECK(cfg.targetMarker);
     CHECK(cfg.menuKey == 'N');
-    CHECK(cfg.overlayToggleKey == 'O');
     CHECK(cfg.quickCollectKey == 'C');
     CHECK(cfg.quickTeleportKey == 'G');
     CHECK(cfg.syncDelayMs == 40);
@@ -973,6 +972,16 @@ int main(int argc, char** argv) {
         std::vector<bool> before;
         for (const auto& c : mg.categories) before.push_back(c.enabled);
         mg.setAllCategories(true);
+        for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
+            const auto [enabled, total] = mg.countPinCategories(mode);
+            CHECK(enabled == static_cast<size_t>(cats[mode]) && enabled == total);
+        }
+        for (auto& category : mg.categories) {
+            if (category.pinMode == 2) category.enabled = false;
+        }
+        CHECK(mg.countPinCategories(2).enabled == 0 && mg.countPinCategories(2).total == 50);
+        CHECK(mg.countPinCategories(0).enabled == 63 && mg.countPinCategories(1).enabled == 37);
+        mg.setAllCategories(true);
         std::vector<lmap::MapDataStore::NearbyMarker> inMode;
         st.data.nearestUncollected(0.0, 0.0, 1.0e7, 100000, inMode, true, 1);
         CHECK(inMode.size() == 1651);
@@ -986,6 +995,7 @@ int main(int argc, char** argv) {
         for (int ci : mg.groups[robberies].categoryIndices) (mg.categories[ci].pinMode == 1 ? loot : services) += 1;
         CHECK(loot == 3 && services == 10);
         mg.toggleGroup(robberies, 1);
+        CHECK(mg.countPinCategories(1).enabled == 34 && mg.countPinCategories(0).enabled == 63);
         const auto tmpModes = std::filesystem::temp_directory_path() / "blipmap_modes_test.txt";
         CHECK(st.data.saveFilters(tmpModes));
         mg.setAllCategories(true);
@@ -1011,10 +1021,11 @@ int main(int argc, char** argv) {
             const auto icons = lmap::cutPinIcons(mg, mode, atlas);
             CHECK(!icons.empty() && icons.size() <= lmap::kPinIconSlots);
             std::set<int> served;
-            for (size_t i = 0; i < icons.size(); ++i) {
-                CHECK(icons[i].slot == static_cast<int>(i) + 1);
-                CHECK(icons[i].rgba.size() == static_cast<size_t>(icons[i].width) * icons[i].height * 4);
-                for (int id : icons[i].catIds) CHECK(served.insert(id).second);
+            std::set<std::array<int, 4>> cells;
+            for (const auto& icon : icons) {
+                CHECK(cells.insert(icon.cell).second);
+                CHECK(icon.rgba.size() == static_cast<size_t>(icon.width) * icon.height * 4);
+                for (int id : icon.catIds) CHECK(served.insert(id).second);
             }
             for (const auto& c : mg.categories) {
                 if (c.pinMode == mode && c.iconRect.valid()) CHECK(served.count(c.id) == 1);
@@ -2341,6 +2352,24 @@ int main(int argc, char** argv) {
             finished.push_back(pin);
             return true;
         };
+        // A mode swap can span ticks. Retire the old pins only after the replacements are ready.
+        std::vector<int> steps{-1, -2, 3, 4, 5};
+        CHECK(orderPinSwap(steps, 2, true, 2, 3, 5));
+        work.replace(std::move(steps));
+        work.run(budget, apply);
+        CHECK(work.pending() && finished == std::vector<int>({3, 4}));
+        budget.remaining = 3;
+        work.run(budget, apply);
+        CHECK(!work.pending() && finished == std::vector<int>({3, 4, 5, -1, -2}));
+
+        steps = {-1, -2, 3, 4, 5};
+        CHECK(!orderPinSwap(steps, 2, true, 2, 3, 4));
+        CHECK(steps == std::vector<int>({-1, -2, 3, 4, 5}));
+        CHECK(!orderPinSwap(steps, 2, false, 2, 3, 5));
+        CHECK(steps == std::vector<int>({-1, -2, 3, 4, 5}));
+
+        finished.clear();
+        budget.remaining = 2;
         work.replace({1, 2, 3, 4});
         work.run(budget, apply);
         CHECK(work.pending() && finished == std::vector<int>({1, 2}));
@@ -2401,7 +2430,7 @@ int main(int argc, char** argv) {
         InputController input;
         input.setCallbacks([&](bool open) { st.menuOpen = open; st.keyCapture = -1; });
         auto draw = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
-        auto key = [&](UINT vk) { input.onKeyDown(st, bridge, vk); };
+        auto key = [&](UINT vk) { input.onKeyDown(st, vk); };
         auto clickRow = [&](int setting) {
             draw();
             for (size_t i = 0; i < st.menuRows.size(); ++i) {
@@ -2415,6 +2444,12 @@ int main(int argc, char** argv) {
         };
         const int menu = SET_KEY_0 + static_cast<int>(KeyAction::Menu), collect = SET_KEY_0 + static_cast<int>(KeyAction::Collect);
 
+        key('O');
+        CHECK(st.cfg.overlayEnabled);
+        CHECK(clickRow(SET_OVERLAY_ENABLED) && !st.cfg.overlayEnabled);
+        key('O');
+        CHECK(!st.cfg.overlayEnabled);
+        CHECK(clickRow(SET_OVERLAY_ENABLED) && st.cfg.overlayEnabled);
         CHECK(clickRow(collect) && st.keyCapture == static_cast<int>(KeyAction::Collect) && (st.keyCapture >= 0 || st.animTime < st.keyQuietUntil));
         saveShot(d2dCtx.Get(), rt.Get(), "touches-choix");
         key('N');  // the menu's own: refused, and the menu stays
