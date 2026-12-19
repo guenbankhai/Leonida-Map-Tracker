@@ -130,9 +130,10 @@ int main(int argc, char** argv) {
     pumpFor(3.0, [&] { return bridge.takePinIconsAsked(iconsVersion, requested); });
     CHECK(iconsVersion != 0 && !requested.empty());
     bridge.setPinIconsMade(iconsVersion, std::move(sprites));
-    CHECK(bridge.publishedPinVersion.load() == 0);  // load snapshot is still pending
-    bridge.finishLoad(1, std::nullopt);  // stand in for the game script finishing the load
     std::vector<lmap::SharedBridge::GamePinTarget> blips;
+    bridge.takeGamePinTargets(seen, blips);
+    CHECK(blips.empty() && bridge.pinTargetsLoad.load() == 0);
+    bridge.finishLoad(1, std::nullopt);  // stand in for the game script finishing the load
     pumpFor(2.5, [&] { return bridge.takeGamePinTargets(seen, blips) && !blips.empty(); });
     CHECK(blips.size() > 5);
     CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
