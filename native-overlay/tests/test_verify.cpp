@@ -800,6 +800,17 @@ int main(int argc, char** argv) {
         store(entry, kBlipLocationOff, uintptr_t{1});
         CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable) == PoolRead::Ok);
         CHECK(count == 0 && unreadable == 1);
+        const std::unordered_set<uint32_t> ours{1};
+        BlipPoolUsage usage;
+        CHECK(readBlipPool(global, &header, nullptr, 1, &count, &unreadable, nullptr, 1, &usage, &ours) == PoolRead::Ok);
+        CHECK(header.count == 1 && usage.used == 1 && usage.owned == 1 && usage.nonModLive == 0);
+        usage = {};
+        CHECK(readBlipPool(global, &header, nullptr, 1, &count, &unreadable, nullptr, 1, &usage) == PoolRead::Ok);
+        CHECK(usage.used == 1 && usage.owned == 0 && usage.nonModLive == 1);
+        store(entry, kBlipPublishedOff, uint8_t{0});
+        usage = {};
+        CHECK(readBlipPool(global, &header, nullptr, 1, &count, &unreadable, nullptr, 1, &usage, &ours) == PoolRead::Ok);
+        CHECK(usage.used == 1 && usage.owned == 0 && usage.nonModLive == 0);
         std::printf("[PASS] Blip pool: fixed coordinates, unsupported getter and unreadable location\n");
     }
 
@@ -2366,17 +2377,43 @@ int main(int argc, char** argv) {
         CHECK(!replaceGameDupes(dupes, std::vector<int64_t>{3, 2}, match));
         CHECK(replaceGameDupes(dupes, std::vector<int64_t>{}, match) && dupes.empty());
 
-        PinIconBuild icons;
-        icons.reset(16);
-        for (size_t i = 0; i < 4; ++i) icons.advance();
-        CHECK(icons.publishDeferred() && !icons.publishDeferred());
-        icons.finish();
-        CHECK(!icons.finished() && icons.next() == 4);
-        while (!icons.complete()) icons.advance();
-        icons.finish();
-        CHECK(icons.finished() && icons.next() == 16);
-        icons.reset(12);
-        CHECK(icons.next() == 0 && !icons.finished() && icons.publishDeferred());
+        auto spriteCache = std::make_unique<PinSpriteCache>();
+        SharedBridge::PinIcon icon;
+        uint32_t addedSprites = 0;
+        size_t restoredSprites = 0, warnings = 0, releasedSprites = 0;
+        const auto addSprite = [&] { return PinSpriteCache::Registration{42, ++addedSprites}; };
+        const auto restoreSprite = [&](uint32_t revision, uint32_t hash) {
+            ++restoredSprites;
+            return revision == 1 && hash == 42;
+        };
+        const auto warnLimit = [&] { ++warnings; };
+        const auto releaseSprites = [&] {
+            spriteCache->release([&](uint32_t hash) {
+                if (hash != 42) return false;
+                ++releasedSprites;
+                return true;
+            });
+        };
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        CHECK(addedSprites == 1 && restoredSprites == 0 && spriteCache->active() == 1);
+        releaseSprites();
+        CHECK(releasedSprites == 1 && spriteCache->active() == 0 && spriteCache->names() == 1);
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        CHECK(addedSprites == 1 && restoredSprites == 1);
+        for (int cell = 1; cell < static_cast<int>(kPinSpriteAddLimit); ++cell) {
+            releaseSprites();
+            icon.cell[0] = cell;
+            CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        }
+        releaseSprites();
+        icon.cell[0]++;
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 0);
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 0);
+        CHECK(warnings == 1 && addedSprites == 256 && spriteCache->adds() == 256);
+        icon.cell[0] = 0;
+        CHECK(spriteCache->acquire(icon, addSprite, restoreSprite, warnLimit) == 42);
+        CHECK(restoredSprites == 2 && addedSprites == 256);
 
         ResyncRequest resync;
         CHECK(resync.status(0) == ResyncStatus::Idle && !resync.start(false));
@@ -2403,26 +2440,14 @@ int main(int argc, char** argv) {
         CHECK(missing.checked() == 3 && missing.rebuilt() == 1);
 
         SharedBridge::GamePinTarget current, desired;
-        CHECK(pinDelta(current, &desired) == PinDelta::Keep);
-        CHECK(pinDelta(current, static_cast<const SharedBridge::GamePinTarget*>(nullptr)) == PinDelta::Remove);
+        CHECK(pinDelta(current, desired) == PinDelta::Keep);
         desired.dimmed = true;
-        CHECK(pinDelta(current, &desired) == PinDelta::Restyle);
+        CHECK(pinDelta(current, desired) == PinDelta::Restyle);
         desired.wx = 12.0;
-        CHECK(pinDelta(current, &desired) == PinDelta::Replace);
+        CHECK(pinDelta(current, desired) == PinDelta::Replace);
         desired.wx = current.wx;
         desired.sprite = 1;
-        CHECK(pinDelta(current, &desired) == PinDelta::Replace);
-
-        SharedBridge::GamePinTarget removed, added;
-        removed.id = 2;
-        added.id = 3;
-        const std::vector before{current, removed};
-        const std::vector after{current, added};
-        const auto changes = diffPinTargets(before, after);
-        CHECK(changes.size() == 2);
-        CHECK(changes[0].id == added.id && changes[0].target.has_value());
-        CHECK(changes[1].id == removed.id && !changes[1].target.has_value());
-        CHECK(diffPinTargets(before, before).empty());
+        CHECK(pinDelta(current, desired) == PinDelta::Replace);
 
         struct TestBudget {
             int remaining;
@@ -2435,21 +2460,53 @@ int main(int argc, char** argv) {
             finished.push_back(pin);
             return true;
         };
-        // A mode swap can span ticks. Retire the old pins only after the replacements are ready.
-        std::vector<int> steps{-1, -2, 3, 4, 5};
-        CHECK(orderPinSwap(steps, 2, true, 2, 3, 5));
-        work.replace(std::move(steps));
+        // A mode switch may retire pins across ticks. No new pin is live
+        // before the old handles and their sprite holds are gone.
+        std::vector<int> live{-1, -2};
+        bool held = true;
+        const auto remove = [&](auto it) {
+            --budget.remaining;
+            live.erase(it);
+            return true;
+        };
+        const auto switchMode = [&] {
+            if (!retirePinSet(live, budget, remove)) return;
+            held = false;
+            work.run(budget, [&](int pin) {
+                if (held || std::any_of(live.begin(), live.end(), [](int id) { return id < 0; })) return false;
+                live.push_back(pin);
+                return apply(pin);
+            });
+        };
+        work.replace({3, 4, 5});
+        budget.remaining = 1;
+        switchMode();
+        CHECK(held && live == std::vector<int>({-2}) && finished.empty());
+        budget.remaining = 2;
+        switchMode();
+        CHECK(!held && live == std::vector<int>({3}) && work.pending());
+        budget.remaining = 2;
+        // Once retirement completes, only run the incoming queue.
         work.run(budget, apply);
-        CHECK(work.pending() && finished == std::vector<int>({3, 4}));
-        budget.remaining = 3;
-        work.run(budget, apply);
-        CHECK(!work.pending() && finished == std::vector<int>({3, 4, 5, -1, -2}));
+        CHECK(!work.pending() && finished == std::vector<int>({3, 4, 5}));
 
-        steps = {-1, -2, 3, 4, 5};
-        CHECK(!orderPinSwap(steps, 2, true, 2, 3, 4));
-        CHECK(steps == std::vector<int>({-1, -2, 3, 4, 5}));
-        CHECK(!orderPinSwap(steps, 2, false, 2, 3, 5));
-        CHECK(steps == std::vector<int>({-1, -2, 3, 4, 5}));
+        CHECK(allowedPins(3300, 339) == 2833);
+        CHECK(allowedPins(3300, 1522) == 1650);
+        CHECK(allowedPins(3300, 3172) == 0 && allowedPins(3300, 3400) == 0);
+        const std::vector<int> nearestFirst{7, 3, 9, 1};
+        std::vector<int> selected;
+        size_t cursor = 0;
+        budget.remaining = 2;
+        const auto prepare = [&](int pin) {
+            --budget.remaining;
+            return pin != 3;  // a pin whose collected style is unavailable
+        };
+        const size_t cap = allowedPins(3300, 3170);
+        selectNearestPins(nearestFirst, cap, cursor, selected, budget, prepare);
+        CHECK(selected == std::vector<int>({7}) && cursor == 2);
+        budget.remaining = 2;
+        selectNearestPins(nearestFirst, cap, cursor, selected, budget, prepare);
+        CHECK(selected == std::vector<int>({7, 9}) && cursor == 3);
 
         finished.clear();
         budget.remaining = 2;

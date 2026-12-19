@@ -257,6 +257,20 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
                                   HWND gameHwnd, float dpi, double dt, std::optional<MarkerRef> gameFocus) {
     st.animTime += dt;
 
+    const auto closeMap = bridge.teleportCloseMap.exchange(0, std::memory_order_acq_rel);
+    if (closeMap && st.nativeMap.active && closeMap - 1 == bridge.nativeMapCloses.load(std::memory_order_acquire) &&
+        gameHwnd && (GetForegroundWindow() == gameHwnd || st.menuOpen)) {
+        if (st.menuOpen && m_onToggleMenu) m_onToggleMenu(false);
+        if (GetForegroundWindow() == gameHwnd) {
+            INPUT press[2]{};
+            press[0].type = press[1].type = INPUT_KEYBOARD;
+            press[0].ki.wVk = press[1].ki.wVk = VK_ESCAPE;
+            press[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            const UINT sent = SendInput(2, press, sizeof(INPUT));
+            vh::log("Teleport: Escape fallback sent %u of 2 input events", sent);
+        }
+    }
+
     // 1. Handle keyboard requests queued from ViceHook keyboard handler
     const bool hotkeysEnabled = !st.hotkeysSuppressed();
     if (bridge.toggleMenuRequested.exchange(false) && hotkeysEnabled &&

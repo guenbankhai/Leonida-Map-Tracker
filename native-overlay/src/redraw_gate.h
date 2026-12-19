@@ -29,6 +29,7 @@ public:
             next.filters = st.data.filtersRevision;
             next.progress = st.data.collectedRevision;
             next.syncDelay = st.syncDelayMs();
+            next.pinStatus = st.pinStatus;
             next.mouseX = st.mouseX;
             next.mouseY = st.mouseY;
         } else if (next.probe) {
@@ -72,6 +73,7 @@ public:
 private:
     struct Picture {
         Mat4Col camera{};
+        PinStatus pinStatus;
         int viewW = 0, viewH = 0, syncDelay = 0;
         bool menu = false, mapOpen = false, faded = false, probe = false, marker = false, collected = false;
         bool overlayEnabled = false, popupKm = false;
@@ -86,7 +88,7 @@ private:
         bool operator==(const Picture& o) const {
             return viewW == o.viewW && viewH == o.viewH && menu == o.menu && mapOpen == o.mapOpen && faded == o.faded &&
                    overlayEnabled == o.overlayEnabled && config == o.config && filters == o.filters &&
-                   progress == o.progress && syncDelay == o.syncDelay && mouseX == o.mouseX && mouseY == o.mouseY &&
+                   progress == o.progress && pinStatus == o.pinStatus && syncDelay == o.syncDelay && mouseX == o.mouseX && mouseY == o.mouseY &&
                    probe == o.probe && camera.equals(o.camera) && probeX == o.probeX && probeY == o.probeY &&
                    marker == o.marker && markerX == o.markerX && markerY == o.markerY &&
                    markerMeters == o.markerMeters && markerRevision == o.markerRevision &&

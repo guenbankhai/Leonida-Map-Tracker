@@ -128,22 +128,17 @@ int main(int argc, char** argv) {
     std::unordered_map<int, uint32_t> sprites;
     std::vector<lmap::SharedBridge::PinIcon> requested;
     uint64_t iconsVersion = 0;
-    pumpFor(3.0, [&] { return bridge.takePinIconsAsked(iconsVersion, requested); });
+    pumpFor(3.0, [&] { return bridge.takePinIconsAsked(bridge.publishedIconRequest.load(), iconsVersion, requested); });
     CHECK(iconsVersion != 0 && !requested.empty());
     CHECK(requested.size() == 16);
-    bridge.setPinIconResult(iconsVersion, sprites, false);
     std::vector<lmap::SharedBridge::GamePinTarget> blips;
     lmap::PinBuildCounts counts;
-    std::vector<lmap::SharedBridge::TargetChange> changes;
-    bool incremental = false;
-    const auto takeTargets = [&] { return bridge.takeGamePinTargets(seen, blips, counts, changes, incremental); };
-    takeTargets();
-    CHECK(blips.empty() && bridge.pinTargetsLoad.load() == 0);
-    bridge.finishLoad(1, std::nullopt);  // stand in for the game script finishing the load
-    pumpFor(2.5, [&] { return takeTargets() && !blips.empty(); });
-    CHECK(blips.size() > 5);
-    CHECK(counts.mode == 1 && counts.target == blips.size());
-    CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
+    uint64_t load = 1;
+    const auto takeTargets = [&] {
+        return bridge.takeGamePinTargets(seen, blips, counts, load, 0, iconsVersion);
+    };
+    bridge.finishLoad(load, std::nullopt);  // stand in for the game script finishing the load
+    CHECK(!takeTargets() && blips.empty());   // no provisional targets before the sprite result
 
     std::unordered_set<uint32_t> customSprites;
     for (const auto& icon : requested) {
@@ -152,13 +147,14 @@ int main(int argc, char** argv) {
         customSprites.insert(sprite);
     }
     CHECK(sprites.size() == 37);
-    bridge.setPinIconResult(iconsVersion, sprites, true);
+    bridge.setPinIconResult(iconsVersion, sprites);
     const auto allCustom = [&] {
         return !blips.empty() && std::all_of(blips.begin(), blips.end(),
             [&](const auto& pin) { return customSprites.contains(pin.sprite); });
     };
     pumpFor(2.5, [&] { return takeTargets() && allCustom(); });
-    CHECK(counts.mode == 1 && allCustom());
+    CHECK(counts.mode == 1 && allCustom() && blips.size() > 5 && counts.target == blips.size());
+    CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
 
     // Feed the real overlay a Loot mapping limited to this fixture.
     // An absent load scan must retain the previous duplicate until a complete retry.
@@ -167,7 +163,7 @@ int main(int argc, char** argv) {
     pumpFor(2.5, [&] { return takeTargets() && counts.dupes == 1; });
     CHECK(counts.dupes == 1);
     CHECK(std::none_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId == 1091917; }));
-    bridge.finishLoad(2, std::nullopt);
+    bridge.finishLoad(++load, std::nullopt);
     pumpFor(2.5, [&] { return takeTargets() && bridge.pinTargetsLoad.load() == 2; });
     CHECK(bridge.pinTargetsLoad.load() == 2 && counts.dupes == 1);
     bridge.pushStockBlips(2, {});

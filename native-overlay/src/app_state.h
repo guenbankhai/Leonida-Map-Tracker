@@ -95,6 +95,7 @@ struct OverlayAppState {
 
     bool menuOpen = false;
     bool settingsShown = false;
+    PinStatus pinStatus;
     ResyncStatus resyncStatus = ResyncStatus::Idle;
     bool unsupportedGame = false;
 

@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cstring>
+#include <unordered_set>
 #include "blip_probe.h"
 
 namespace lmap {
@@ -123,11 +124,18 @@ inline bool readFixedBlipPosition(uintptr_t location, uintptr_t gameBase, ProbeB
     return true;
 }
 
+struct BlipPoolUsage {
+    size_t used = 0;    // Includes allocated slots that are not published yet.
+    size_t owned = 0;
+    size_t nonModLive = 0;  // Stock and any other mods; the pool has no owner field.
+};
+
 // Read-only walk of the game's blip pool (kBlipPoolRva). No C++ object to unwind in here:
 // a fault ends the walk under SEH instead of the game.
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,
                       size_t* count, uint32_t* unreadable, uint32_t* cursor = nullptr,
-                      uint32_t slots = kBlipPoolMaxCount) {
+                      uint32_t slots = kBlipPoolMaxCount, BlipPoolUsage* usage = nullptr,
+                      const std::unordered_set<uint32_t>* owned = nullptr) {
     *count = 0;
     *unreadable = 0;
     __try {
@@ -148,6 +156,7 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
         for (; i < end && *count < cap; ++i) {
             const uint32_t slotFlags = flags[i];
             if (!blipSlotUsed(slotFlags, header->mask)) continue;
+            if (usage) ++usage->used;
             const uintptr_t blip = static_cast<uintptr_t>(header->entries) + static_cast<uintptr_t>(i) * header->stride;
             if (!blipMemoryReadable(blip, header->stride, cache)) {
                 ++*unreadable;
@@ -159,6 +168,10 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
             if (!blipSlotAlive(i, slotFlags, header->mask, handle, bytes[kBlipRemovedOff],
                                      bytes[kBlipPublishedOff])) {
                 continue;
+            }
+            if (usage) {
+                if (owned && owned->contains(handle)) ++usage->owned;
+                else ++usage->nonModLive;
             }
             if (!out) {
                 ++*count;  // The overlay's pause-map probe only counts alive slots.

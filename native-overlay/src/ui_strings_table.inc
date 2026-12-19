@@ -23,6 +23,8 @@ const UiStringDef kUiStrings[] = {
     {"pins.hint", L"One mode at a time. A group opens with a click, its counter shows or hides it."},
     {"pins.status.on", L"Pins: On"},
     {"pins.status.off", L"Pins: Off"},
+    {"pins.count", L"Pins: %zu/%zu"},
+    {"pins.count.limited", L"Pins: %zu/%zu (limit reached)"},
     {"pins.categories", L"categories"},
     {"pins.mode.challenges", L"Challenges"},
     {"pins.mode.loot", L"Loot"},

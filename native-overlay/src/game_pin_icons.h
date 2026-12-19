@@ -7,38 +7,99 @@
 #include <filesystem>
 #include <map>
 #include <utility>
+#include <algorithm>
 #include <array>
+#include <bitset>
 #include <vector>
 #include "map_data.h"
 #include "shared_state.h"
 
 namespace lmap {
 
-// Advance only after a cell has a sprite. A provisional result can unblock
-// pin retirement while this request remains pending.
-class PinIconBuild {
-public:
-    void reset(size_t total) {
-        m_total = total;
-        m_next = 0;
-        m_deferred = m_finished = false;
-    }
-    size_t next() const { return m_next; }
-    void advance() { ++m_next; }
-    bool complete() const { return m_next == m_total; }
-    bool publishDeferred() {
-        return !complete() && !std::exchange(m_deferred, true);
-    }
-    void finish() { m_finished = complete(); }
-    bool finished() const { return m_finished; }
-private:
-    size_t m_total = 0, m_next = 0;
-    bool m_deferred = false, m_finished = true;
-};
-
-// Game pins: the MapGenie icon of each category of a pin mode, cut from icons/mapgenie_atlas.png at
-// half size, one icon per distinct atlas cell. VISE keeps at most 64 sprite names per session.
+// VISE holds 64 names and up to 256 immutable sprite versions per process.
 constexpr size_t kPinIconSlots = 64;
+constexpr size_t kPinSpriteAddLimit = 256;
+
+// Every atlas cell has one name for this session. Modes may share a name
+// between different cells, since their pins and sprite holds never overlap.
+inline void assignPinIconSlots(std::array<std::vector<SharedBridge::PinIcon>, Config::kPinModes>& modes) {
+    std::map<std::array<int, 4>, std::vector<std::pair<size_t, SharedBridge::PinIcon*>>> cells;
+    for (size_t mode = 0; mode < modes.size(); ++mode) {
+        for (auto& icon : modes[mode]) cells[icon.cell].emplace_back(mode, &icon);
+    }
+    std::vector<decltype(cells)::mapped_type*> groups;
+    for (auto& [cell, uses] : cells) groups.push_back(&uses);
+    std::stable_sort(groups.begin(), groups.end(), [](const auto* a, const auto* b) {
+        return a->size() > b->size();
+    });
+    std::array<std::bitset<kPinIconSlots>, Config::kPinModes> used;
+    for (const auto* uses : groups) {
+        std::bitset<kPinIconSlots> unavailable;
+        for (const auto& use : *uses) unavailable |= used[use.first];
+        size_t slot = 0;
+        while (slot < kPinIconSlots && unavailable.test(slot)) ++slot;
+        for (const auto& [mode, icon] : *uses) {
+            icon->slot = slot;
+            if (slot < kPinIconSlots) used[mode].set(slot);
+        }
+    }
+}
+
+class PinSpriteCache {
+public:
+    struct Registration {
+        uint32_t hash = 0;
+        uint32_t revision = 0;
+    };
+
+    template<class Add, class Restore, class LimitWarning>
+    uint32_t acquire(const SharedBridge::PinIcon& icon, Add add, Restore restore, LimitWarning warn) {
+        if (icon.slot >= kPinIconSlots) return 0;
+        auto found = m_registered.find(icon.cell);
+        if (m_active[icon.slot]) {
+            return found != m_registered.end() && m_active[icon.slot] == found->second.revision
+                ? found->second.hash : 0;
+        }
+        if (found == m_registered.end()) {
+            if (m_adds >= kPinSpriteAddLimit) {
+                if (!std::exchange(m_warned, true)) warn();
+                return 0;
+            }
+            const auto result = add();
+            if (!result.hash || !result.revision) return 0;
+            ++m_adds;
+            m_names.set(icon.slot);
+            found = m_registered.emplace(icon.cell, result).first;
+        } else if (!restore(found->second.revision, found->second.hash)) {
+            return 0;
+        }
+        m_active[icon.slot] = found->second.revision;
+        m_hashes[icon.slot] = found->second.hash;
+        return found->second.hash;
+    }
+
+    template<class Release>
+    void release(Release remove) {
+        for (size_t slot = 0; slot < m_active.size(); ++slot) {
+            if (m_active[slot] && remove(m_hashes[slot])) m_active[slot] = 0;
+        }
+    }
+
+    size_t adds() const { return m_adds; }
+    size_t names() const { return m_names.count(); }
+    size_t active() const {
+        return std::count_if(m_active.begin(), m_active.end(), [](uint32_t revision) { return revision != 0; });
+    }
+
+private:
+    // The atlas is decoded once per session, so a cell identifies its image.
+    std::map<std::array<int, 4>, Registration> m_registered;
+    std::array<uint32_t, kPinIconSlots> m_active{};
+    std::array<uint32_t, kPinIconSlots> m_hashes{};
+    std::bitset<kPinIconSlots> m_names;
+    size_t m_adds = 0;
+    bool m_warned = false;
+};
 
 struct RgbaImage {
     int width = 0;

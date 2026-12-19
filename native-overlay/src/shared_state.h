@@ -57,6 +57,7 @@ struct TeleportRequest {
     double wy = 0.0;
     // Texts of the player's language (UTF-8), chosen by the overlay thread for the script thread
     std::string notReadyText;
+    uint64_t mapCloses = 0;   // The map opening that started this teleport
     std::string failedText;  // no ground found, the player is back where they were
 };
 
@@ -72,7 +73,6 @@ struct SharedBridge {
     std::atomic<bool> targetWorldAvailable{false};
     std::atomic<uint64_t> pinTargetsLoad{0};
     std::atomic<uint64_t> pinTargetsMapClose{0};
-    std::atomic<int> pinTargetsCap{-1};
     std::shared_ptr<const GameItemMap> gameItems;
     std::unordered_set<uint32_t> stockSprites;
     PerfLog perf;
@@ -129,6 +129,7 @@ struct SharedBridge {
     std::atomic<bool> toggleMenuRequested{false};
     std::atomic<bool> quickCollectRequested{false};
     std::atomic<UINT> quickTeleportRequested{0};
+    std::atomic<uint64_t> teleportCloseMap{0};
     std::atomic<int>  syncDelayNudge{0};  // +/- steps from '[' and ']' hotkeys
     std::atomic<bool> shutdownRequested{false};
 
@@ -204,13 +205,13 @@ struct SharedBridge {
         bool dimmed = false;  // a collected game pin
         uint32_t dimStyle = 0;  // filled on the script thread after VISE accepts the look
     };
-    std::atomic<int> blipCap{2500};  // game pins: most blips at once, lowered when the game refuses one
 
     // Game pins: the overlay thread cuts the icons of the shown pin mode, the script thread makes them
     // map sprites of the game (VISE) and answers the sprite of each category.
     struct PinIcon {
         std::array<int, 4> cell{};   // source rectangle in the atlas
         std::vector<int> catIds;    // MapGenie categories drawn with it
+        size_t slot = 0;             // BlipMap name index, shared by this cell in all modes
         int width = 0;
         int height = 0;
         std::vector<uint8_t> rgba;  // straight alpha
@@ -221,7 +222,6 @@ struct SharedBridge {
     std::atomic<uint64_t> publishedIconResult{0};
     std::vector<PinIcon> pinIconsAsked;
     std::unordered_map<int, uint32_t> pinIconSprites;
-    bool pinIconComplete = false;
     uint64_t pinIconResultRequest = 0;
 
     uint64_t askPinIcons(std::vector<PinIcon>&& icons) {
@@ -231,78 +231,69 @@ struct SharedBridge {
         return pinIconAsked;
     }
     // True (and out filled) when new icons were asked since seen
-    bool takePinIconsAsked(uint64_t& seen, std::vector<PinIcon>& out) {
+    bool takePinIconsAsked(uint64_t requested, uint64_t& seen, std::vector<PinIcon>& out) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
-        if (seen == pinIconAsked) return false;
+        if (seen == pinIconAsked || requested != pinIconAsked) return false;
         seen = pinIconAsked;
         out = std::move(pinIconsAsked);
         return true;
     }
-    void setPinIconResult(uint64_t asked, const std::unordered_map<int, uint32_t>& sprites, bool complete) {
+    void setPinIconResult(uint64_t asked, const std::unordered_map<int, uint32_t>& sprites) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
         if (asked != pinIconAsked) return;
         pinIconSprites = sprites;
-        pinIconComplete = complete;
         pinIconResultRequest = asked;
         publishedIconResult.fetch_add(1, std::memory_order_release);
         overlayWake.signal();
     }
-    bool takePinIconResult(uint64_t asked, uint64_t& seen, std::unordered_map<int, uint32_t>& sprites,
-                           bool& complete) {
+    bool takePinIconResult(uint64_t asked, uint64_t& seen, std::unordered_map<int, uint32_t>& sprites) {
         if (seen == publishedIconResult.load(std::memory_order_acquire)) return false;
         std::lock_guard<std::mutex> lk(pinIconMtx);
         const auto result = publishedIconResult.load(std::memory_order_relaxed);
         if (asked != pinIconResultRequest || result == seen) return false;
         seen = result;
         sprites = pinIconSprites;
-        complete = pinIconComplete;
         return true;
     }
-    using TargetChange = PinChange<GamePinTarget>;
     std::mutex gamePinsMtx;
     std::vector<GamePinTarget> gamePinTargets;
-    std::vector<TargetChange> gamePinChanges;
     uint64_t gamePinsVersion = 0;
     PinBuildCounts gamePinCounts;
-    bool gamePinsIncremental = false;
+    PinStatus pinStatus;
     std::atomic<uint64_t> publishedPinVersion{0};
     std::atomic<uint64_t> pinTargetsIconRequest{0};
 
-    // Only the overlay publishes. It compares against its own last desired state, while the
-    // script is free to consume the latest snapshot even if it missed an intermediate version.
-    std::vector<GamePinTarget> previousPinTargets;
-    int previousPinCap = -1;
-    int previousPinMode = -1;
-
-    void setGamePinTargets(std::vector<GamePinTarget>&& targets, PinBuildCounts counts, bool newLoad) {
-        const int cap = std::max(0, blipCap.load(std::memory_order_relaxed));
-        const bool incremental = !newLoad && counts.mode == previousPinMode && cap == previousPinCap &&
-                                 targets.size() <= static_cast<size_t>(cap) && previousPinTargets.size() <= static_cast<size_t>(cap);
-        std::vector<TargetChange> changes;
-        if (incremental) changes = diffPinTargets(previousPinTargets, targets);
-
-        previousPinTargets = targets;
-        previousPinCap = cap;
-        previousPinMode = counts.mode;
+    void setGamePinTargets(std::vector<GamePinTarget>&& targets, PinBuildCounts counts,
+                           uint64_t load, uint64_t mapClose, uint64_t iconRequest) {
         std::lock_guard lock(gamePinsMtx);
         gamePinTargets = std::move(targets);
-        gamePinChanges = std::move(changes);
         gamePinCounts = counts;
-        gamePinsIncremental = incremental;
+        pinTargetsIconRequest.store(iconRequest, std::memory_order_release);
+        pinTargetsLoad.store(load, std::memory_order_release);
+        pinTargetsMapClose.store(mapClose, std::memory_order_release);
         publishedPinVersion.store(++gamePinsVersion, std::memory_order_release);
     }
 
-    // A delta is valid when the script has seen the immediately preceding version.
     bool takeGamePinTargets(uint64_t& seen, std::vector<GamePinTarget>& out, PinBuildCounts& counts,
-                            std::vector<TargetChange>& changes, bool& incremental) {
+                            uint64_t load, uint64_t mapClose, uint64_t iconRequest) {
         std::lock_guard lock(gamePinsMtx);
-        if (seen == gamePinsVersion) return false;
-        incremental = gamePinsIncremental && seen + 1 == gamePinsVersion;
+        if (seen == gamePinsVersion || pinTargetsLoad.load() != load ||
+            pinTargetsMapClose.load() != mapClose || pinTargetsIconRequest.load() != iconRequest) return false;
         seen = gamePinsVersion;
         out = std::move(gamePinTargets);
         counts = gamePinCounts;
-        changes = std::move(gamePinChanges);
         return true;
+    }
+
+    void setPinStatus(PinStatus status) {
+        std::lock_guard lock(gamePinsMtx);
+        pinStatus = status;
+        overlayWake.signal();
+    }
+
+    PinStatus readPinStatus() {
+        std::lock_guard lock(gamePinsMtx);
+        return pinStatus;
     }
 
     // Acknowledged pause-map pins, including those still on the open map after a filter change.
@@ -395,6 +386,7 @@ struct SharedBridge {
         std::lock_guard<std::mutex> lk(tpMtx);
         if (!tpGate.accept(GetTickCount64())) return false;
         tpReq.pending = true;
+        tpReq.mapCloses = nativeMapCloses.load(std::memory_order_acquire);
         tpReq.wx = wx;
         tpReq.wy = wy;
         tpReq.notReadyText = notReadyText;

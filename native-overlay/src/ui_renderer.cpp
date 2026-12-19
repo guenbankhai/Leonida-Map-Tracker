@@ -531,6 +531,14 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
     }
     m_brush->SetColor(raw(0xFFFFFF, dividerAlpha));
     dc->FillRectangle(D2D1::RectF(inset, 956.0f, right, 957.0f), m_brush.Get());
+    const auto& status = st.pinStatus;
+    if (st.cfg.overlayEnabled && status.mode == st.cfg.pinMode) {
+        wchar_t count[96]{};
+        const wchar_t* format = tr(st, status.limited ? "pins.count.limited" : "pins.count");
+        std::swprintf(count, std::size(count), format, status.live, status.target);
+        drawPinText(dc, count, D2D1::RectF(inset, list.bottom, right, 956.0f),
+                    m_pinBody.Get(), 0.0f, raw(status.limited ? warning : text));
+    }
     const char* note = st.nativeMap.active ? "pins.apply_on_close" : "pins.hint";
     std::wstring footer = tr(st, note);
     if (st.keyCapture >= 0) {

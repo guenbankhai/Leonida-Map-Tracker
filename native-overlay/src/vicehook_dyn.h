@@ -159,6 +159,8 @@ constexpr uint64_t ID_GET_SCREEN_COORD_FROM_WORLD_COORD = 0x3374F13934AF2850ull;
 constexpr uint64_t ID_IS_WAYPOINT_ACTIVE                = 0x3954A11BDFD4E440ull;
 constexpr uint64_t ID_GET_WAYPOINT_COORDS               = 0x3C0878C4D64CF2F8ull;
 constexpr uint64_t ID_SET_WAYPOINT_OFF                  = 0xFDF2CBC60573BE17ull;
+// UIAPPS::_CLOSE_ALL_UIAPPS() -> bool (build 1794606036).
+constexpr uint64_t ID_CLOSE_ALL_UIAPPS                  = 0xDCF3A5ED52848F08ull;
 constexpr uint64_t ID_IS_SCREEN_FADED_OUT               = 0x20D007B80AB8D37Full;
 // COLLECTABLE::_COLLECTABLE_GET_NUM_FOUND(uint itemHash) -> int, build 1794606036
 constexpr uint64_t ID_COLLECTABLE_GET_NUM_FOUND         = 0xB2C37E9607C2C225ull;

@@ -86,39 +86,12 @@ private:
     size_t m_rebuilt = 0;
 };
 
-enum class PinDelta { Keep, Remove, Replace, Restyle };
+enum class PinDelta { Keep, Replace, Restyle };
 template<class Pin>
-PinDelta pinDelta(const Pin& current, const Pin* wanted) {
-    if (!wanted) return PinDelta::Remove;
-    if (current.wx != wanted->wx || current.wy != wanted->wy || current.sprite != wanted->sprite ||
-        current.label != wanted->label || current.style != wanted->style) return PinDelta::Replace;
-    return current.dimmed == wanted->dimmed ? PinDelta::Keep : PinDelta::Restyle;
-}
-
-template<class Pin>
-struct PinChange {
-    uint64_t id;
-    std::optional<Pin> target;
-};
-
-// Prepare the delta on the overlay thread. Keep the new ordering for additions.
-template<class Pin>
-std::vector<PinChange<Pin>> diffPinTargets(const std::vector<Pin>& before, const std::vector<Pin>& after) {
-    std::unordered_map<uint64_t, const Pin*> previous;
-    previous.reserve(before.size());
-    for (const auto& pin : before) previous.emplace(pin.id, &pin);
-    std::vector<PinChange<Pin>> changes;
-    for (const auto& pin : after) {
-        const auto current = previous.find(pin.id);
-        if (current == previous.end()) {
-            changes.push_back({pin.id, pin});
-        } else {
-            if (pinDelta(*current->second, &pin) != PinDelta::Keep) changes.push_back({pin.id, pin});
-            previous.erase(current);
-        }
-    }
-    for (const auto& entry : previous) changes.push_back({entry.first, std::nullopt});
-    return changes;
+PinDelta pinDelta(const Pin& current, const Pin& wanted) {
+    if (current.wx != wanted.wx || current.wy != wanted.wy || current.sprite != wanted.sprite ||
+        current.label != wanted.label || current.style != wanted.style) return PinDelta::Replace;
+    return current.dimmed == wanted.dimmed ? PinDelta::Keep : PinDelta::Restyle;
 }
 
 struct PinBuildCounts {
@@ -126,13 +99,37 @@ struct PinBuildCounts {
     size_t target = 0, dupes = 0, filtered = 0;
 };
 
-// Replacement pairs already remove their own handle before creating its replacement.
-template<class Step>
-bool orderPinSwap(std::vector<Step>& steps, size_t retiring, bool switchingMode,
-                  size_t live, size_t newIds, size_t cap) {
-    const bool overlap = switchingMode && live <= cap && newIds <= cap - live;
-    if (overlap) std::rotate(steps.begin(), steps.begin() + retiring, steps.end());
-    return overlap && retiring != 0;
+struct PinStatus {
+    int mode = -1;
+    size_t live = 0, target = 0;
+    bool limited = false;
+    bool operator==(const PinStatus&) const = default;
+};
+
+// Leave room for blips the game may publish after the map closes.
+constexpr size_t kBlipSafetyMargin = 128;
+constexpr size_t allowedPins(size_t capacity, size_t nonMod) {
+    return capacity > nonMod && capacity - nonMod > kBlipSafetyMargin
+        ? capacity - nonMod - kBlipSafetyMargin : 0;
+}
+
+// Targets arrive in distance order from nearestUncollected. Skip pins whose
+// collected style is unavailable so they do not take space from drawable pins.
+template<class Pin, class Budget, class Prepare>
+void selectNearestPins(const std::vector<Pin>& targets, size_t cap, size_t& cursor,
+                       std::vector<Pin>& selected, const Budget& budget, Prepare prepare) {
+    while (cursor < targets.size() && selected.size() < cap && budget.available()) {
+        auto target = targets[cursor++];
+        if (prepare(target)) selected.push_back(std::move(target));
+    }
+}
+
+template<class Pins, class Budget, class Remove>
+bool retirePinSet(Pins& pins, const Budget& budget, Remove remove) {
+    while (!pins.empty() && budget.available()) {
+        if (!remove(pins.begin())) return false;
+    }
+    return pins.empty();
 }
 
 // A step may finish one indivisible operation after the deadline. A replacement
