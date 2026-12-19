@@ -2,7 +2,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -18,11 +20,70 @@ struct EventWork {
 };
 constexpr EventWork workFor(GameEvent event, bool services = false, bool mapOpen = false) {
     return {event != GameEvent::PauseKey && (event != GameEvent::Settings || !mapOpen),
-            event == GameEvent::Load,
+            event == GameEvent::Load || event == GameEvent::MapClose,
             event == GameEvent::Load || event == GameEvent::MapClose || event == GameEvent::PauseKey,
             event == GameEvent::Load || event == GameEvent::MapClose,
-            event == GameEvent::MapClose && services};
+            event == GameEvent::Load || (event == GameEvent::MapClose && services)};
 }
+
+enum class ResyncStatus { Idle, Pending, Running, Done };
+
+class ResyncRequest {
+public:
+    void request() {
+        std::lock_guard lock(m_mutex);
+        if (m_status != ResyncStatus::Running) m_status = ResyncStatus::Pending;
+    }
+    bool start(bool mapOpen) {
+        std::lock_guard lock(m_mutex);
+        if (mapOpen || m_status != ResyncStatus::Pending) return false;
+        m_status = ResyncStatus::Running;
+        return true;
+    }
+    void finish(uint64_t nowMs) {
+        std::lock_guard lock(m_mutex);
+        if (m_status != ResyncStatus::Running) return;
+        m_doneUntil = nowMs + 4000;
+        m_status = ResyncStatus::Done;
+    }
+    ResyncStatus status(uint64_t nowMs) {
+        std::lock_guard lock(m_mutex);
+        return m_status == ResyncStatus::Done && nowMs >= m_doneUntil ? ResyncStatus::Idle : m_status;
+    }
+private:
+    std::mutex m_mutex;
+    ResyncStatus m_status = ResyncStatus::Idle;
+    uint64_t m_doneUntil = 0;
+};
+
+template<class Blip, class Match>
+bool replaceGameDupes(std::unordered_set<int64_t>& dupes, const std::vector<Blip>& scan, Match match) {
+    std::unordered_set<int64_t> live;
+    for (const auto& blip : scan) {
+        if (const auto id = match(blip)) live.insert(*id);
+    }
+    if (dupes == live) return false;
+    dupes = std::move(live);
+    return true;
+}
+
+class MissingPinHandles {
+public:
+    bool check(uint64_t id, bool exists) {
+        ++m_checked;
+        if (!exists) m_missing.insert(id);
+        return !exists;
+    }
+    void created(uint64_t id) {
+        m_rebuilt += m_missing.erase(id);
+    }
+    size_t checked() const { return m_checked; }
+    size_t rebuilt() const { return m_rebuilt; }
+private:
+    std::unordered_set<uint64_t> m_missing;
+    size_t m_checked = 0;
+    size_t m_rebuilt = 0;
+};
 
 enum class PinDelta { Keep, Remove, Replace, Restyle };
 template<class Pin>

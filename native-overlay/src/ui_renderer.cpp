@@ -444,6 +444,17 @@ void UiRenderer::renderPinMenu(ID2D1DeviceContext* dc, OverlayAppState& st, Icon
                 drawPinSwitch(dc, valueRight, mid, on);
                 continue;
             }
+            if (id == SET_RESYNC) {
+                const char* caption = "ui.resync";
+                switch (st.resyncStatus) {
+                    case ResyncStatus::Pending: caption = st.nativeMap.active ? "ui.resync_pending" : "ui.resync_running"; break;
+                    case ResyncStatus::Running: caption = "ui.resync_running"; break;
+                    case ResyncStatus::Done: caption = "ui.resync_done"; break;
+                    case ResyncStatus::Idle: break;
+                }
+                label(tr(st, caption), labelX, valueRight, ink);
+                continue;
+            }
             if (id == SET_KEYS_RESET || id == SET_OFFSET_RESET) {
                 label(tr(st, id == SET_KEYS_RESET ? "ui.keys_reset" : "ui.reset_offset_sync_delay"), labelX, valueRight, ink);
                 continue;

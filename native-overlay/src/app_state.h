@@ -49,6 +49,7 @@ enum ButtonId : int {
     SET_OFFSET_Y_PLUS,
     SET_OFFSET_RESET,
     SET_KEYS_RESET,
+    SET_RESYNC,
     SET_KEY_0 = 40,
     BTN_PIN_MODE_0 = 50,
 };
@@ -94,6 +95,7 @@ struct OverlayAppState {
 
     bool menuOpen = false;
     bool settingsShown = false;
+    ResyncStatus resyncStatus = ResyncStatus::Idle;
     bool unsupportedGame = false;
 
     // Live cursor position in overlay DIPs (tracked even when click-through!)
@@ -159,7 +161,7 @@ struct OverlayAppState {
         menuRows.clear();
         if (settingsShown) {
             constexpr int settings[] = {SET_KEY_0, SET_KEY_0 + 1, SET_KEY_0 + 2, SET_KEY_0 + 3, SET_KEYS_RESET,
-                                        SET_OVERLAY_ENABLED, SET_GAME_SYNC, SET_COLLECT_SOUND, SET_AUTO_SYNC,
+                                        SET_OVERLAY_ENABLED, SET_GAME_SYNC, SET_RESYNC, SET_COLLECT_SOUND, SET_AUTO_SYNC,
                                         SET_SYNC_DELAY_PLUS, SET_OFFSET_X_PLUS, SET_OFFSET_Y_PLUS, SET_OFFSET_RESET};
             for (int id : settings) {
                 MenuListRow row;

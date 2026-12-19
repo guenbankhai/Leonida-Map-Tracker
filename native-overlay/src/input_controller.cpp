@@ -180,6 +180,9 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, i
             bridge.gameSyncEnabled.store(st.cfg.gameSync, std::memory_order_relaxed);
             st.saveConfig();
             break;
+        case SET_RESYNC:
+            bridge.resync.request();
+            break;
         case SET_KEYS_RESET:
             st.cfg.resetKeys();
             st.saveConfig();

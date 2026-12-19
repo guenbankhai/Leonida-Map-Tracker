@@ -168,9 +168,11 @@ public:
     // pinMode >= 0: only the categories of that pin mode (game pins)
     void nearestUncollected(double wx, double wy, double maxDist,
                             size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected = false,
-                            int pinMode = -1, const std::unordered_set<int64_t>* gameDupes = nullptr) const;
+                            int pinMode = -1, const std::unordered_set<int64_t>* gameDupes = nullptr,
+                            double offsetWx = 0.0, double offsetWy = 0.0) const;
     MarkerRef pickWaypointTarget(double wx, double wy, int pinMode,
-                                 const std::unordered_set<int64_t>* gameDupes = nullptr) const;
+                                 const std::unordered_set<int64_t>* gameDupes = nullptr,
+                                 double offsetWx = 0.0, double offsetWy = 0.0) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     void applyGameSnapshot(const MarkerAnswers& answers);
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);

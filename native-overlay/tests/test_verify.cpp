@@ -2039,6 +2039,16 @@ int main(int argc, char** argv) {
         CHECK(click(lmap::SET_OFFSET_X_PLUS) && st.cfg.offsetWx == 10.0);
         CHECK(click(lmap::SET_OFFSET_Y_MINUS) && st.cfg.offsetWy == -10.0);
 
+        const auto resyncRow = std::find_if(st.menuRows.begin(), st.menuRows.end(), [](const auto& row) {
+            return row.settingId == lmap::SET_RESYNC;
+        });
+        CHECK(resyncRow != st.menuRows.end());
+        input.onLButtonDown(st, bridge, (st.listRect.left + st.listRect.right) / 2.0f,
+            st.listRect.top + (static_cast<float>(resyncRow - st.menuRows.begin()) + 0.5f) * st.listRowHeight - st.listScroll);
+        CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending && !bridge.resync.start(st.nativeMap.active));
+        CHECK(saved.load(tmpIni) && saved.syncDelayMs == delayBefore + 5 && !saved.autoSync &&
+              saved.offsetWx == 10.0 && saved.offsetWy == -10.0 && saved.popup.x == 0.0f && saved.popup.y == 1.0f);
+
         float pinX = 0.0f, pinY = 0.0f;
         const auto& markers = st.data.mapgenie.markers;
         const auto visible = std::find_if(markers.begin(), markers.end(), [&](const auto& marker) {
@@ -2239,15 +2249,48 @@ int main(int argc, char** argv) {
     {
         using namespace lmap;
         constexpr auto load = workFor(GameEvent::Load);
-        CHECK(load.pins && load.validate && load.sync && load.waypoint && !load.duplicates);
+        CHECK(load.pins && load.validate && load.sync && load.waypoint && load.duplicates);
         constexpr auto close = workFor(GameEvent::MapClose, true);
-        CHECK(close.pins && !close.validate && close.sync && close.waypoint && close.duplicates);
+        CHECK(close.pins && close.validate && close.sync && close.waypoint && close.duplicates);
         CHECK(!workFor(GameEvent::MapClose).duplicates);
         constexpr auto key = workFor(GameEvent::PauseKey);
         CHECK(!key.pins && !key.validate && key.sync && !key.waypoint && !key.duplicates);
         CHECK(workFor(GameEvent::Settings).pins && !workFor(GameEvent::Settings, true, true).pins);
         CHECK(workFor(GameEvent::Collected).pins && !workFor(GameEvent::Collected).sync);
         CHECK(workFor(GameEvent::Duplicates).pins && !workFor(GameEvent::Duplicates).sync);
+
+        std::unordered_set<int64_t> dupes{1, 2};
+        const auto match = [](int64_t id) -> std::optional<int64_t> {
+            return id > 0 ? std::optional{id} : std::nullopt;
+        };
+        CHECK(replaceGameDupes(dupes, std::vector<int64_t>{2, 3, 3, 0}, match));
+        CHECK(!dupes.contains(1) && dupes.contains(2) && dupes.contains(3) && dupes.size() == 2);
+        CHECK(!replaceGameDupes(dupes, std::vector<int64_t>{3, 2}, match));
+        CHECK(replaceGameDupes(dupes, std::vector<int64_t>{}, match) && dupes.empty());
+
+        ResyncRequest resync;
+        CHECK(resync.status(0) == ResyncStatus::Idle && !resync.start(false));
+        resync.request();
+        resync.request();
+        CHECK(!resync.start(true) && resync.status(1) == ResyncStatus::Pending);
+        CHECK(resync.start(false) && resync.status(2) == ResyncStatus::Running);
+        resync.request();
+        CHECK(!resync.start(false));
+        resync.finish(3);
+        CHECK(resync.status(3) == ResyncStatus::Done && resync.status(4003) == ResyncStatus::Idle);
+        resync.request();
+        CHECK(resync.start(false));
+
+        MissingPinHandles missing;
+        std::vector<uint64_t> rebuild;
+        for (uint64_t id : {11, 12, 13}) {
+            if (missing.check(id, id == 12)) rebuild.push_back(id);
+        }
+        CHECK(rebuild.size() == 2 && rebuild[0] == 11 && rebuild[1] == 13);
+        missing.created(11);
+        missing.created(11);
+        missing.created(12);
+        CHECK(missing.checked() == 3 && missing.rebuilt() == 1);
 
         SharedBridge::GamePinTarget current, desired;
         CHECK(pinDelta(current, &desired) == PinDelta::Keep);

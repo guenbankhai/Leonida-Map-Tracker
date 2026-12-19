@@ -71,6 +71,8 @@ struct SharedBridge {
     std::atomic<bool> popupDistanceNeeded{false};
     std::atomic<bool> targetWorldAvailable{false};
     std::atomic<uint64_t> pinTargetsLoad{0};
+    std::atomic<uint64_t> pinTargetsMapClose{0};
+    std::atomic<int> pinTargetsCap{-1};
     std::shared_ptr<const GameItemMap> gameItems;
     std::unordered_set<uint32_t> serviceSprites;
     PerfLog perf;
@@ -106,6 +108,7 @@ struct SharedBridge {
     std::atomic<bool> teleportPending{false};
     TeleportGate tpGate;  // guarded by tpMtx, including while the script is landing
 
+    ResyncRequest resync;
     std::atomic<bool> menuOpen{false};
     std::atomic<bool> nativeMapOpen{false};
     std::atomic<uint64_t> nativeMapCloses{0};
@@ -137,6 +140,7 @@ struct SharedBridge {
     std::vector<uint32_t> foundHashes;
     std::optional<std::string> syncState;
     std::optional<GameAnswers> loadSnapshot;
+    std::optional<std::vector<ProbeBlip>> loadServiceBlips;
     uint64_t finishedLoad = 0;
 
     // Items matched by position: hash plus where the player stood when the game first reported it.
@@ -152,18 +156,20 @@ struct SharedBridge {
     // The script thread reads game blips. The overlay matches them against its MapGenie data.
     std::atomic<bool> scanServiceBlips{false};
     std::mutex serviceBlipMtx;
-    std::vector<std::vector<ProbeBlip>> serviceBlipScans;
+    struct ServiceBlips {
+        uint64_t load;
+        std::vector<ProbeBlip> blips;
+    };
+    std::optional<ServiceBlips> serviceBlipScan;
 
-    void pushServiceBlips(std::vector<ProbeBlip> blips) {
+    void pushServiceBlips(uint64_t load, std::vector<ProbeBlip> blips) {
         std::lock_guard<std::mutex> lk(serviceBlipMtx);
-        serviceBlipScans.push_back(std::move(blips));
+        serviceBlipScan = ServiceBlips{load, std::move(blips)};
         overlayWake.signal();
     }
-    std::vector<std::vector<ProbeBlip>> takeServiceBlips() {
+    std::optional<ServiceBlips> takeServiceBlips() {
         std::lock_guard<std::mutex> lk(serviceBlipMtx);
-        std::vector<std::vector<ProbeBlip>> scans;
-        scans.swap(serviceBlipScans);
-        return scans;
+        return std::exchange(serviceBlipScan, std::nullopt);
     }
 
     struct ResearchBlips {
@@ -344,21 +350,24 @@ struct SharedBridge {
         foundHashes.clear();
         foundAt.clear();
         loadSnapshot.reset();
+        loadServiceBlips.reset();
     }
 
-    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot) {
+    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot, std::vector<ProbeBlip> serviceBlips = {}) {
         std::lock_guard lock(foundMtx);
         finishedLoad = load;
         loadSnapshot = std::move(snapshot);
+        loadServiceBlips = std::move(serviceBlips);
         overlayWake.signal();
     }
 
     uint64_t takeSyncUpdates(std::vector<uint32_t>& hashes, std::vector<FoundAt>& positions,
-                             std::optional<GameAnswers>& snapshot) {
+                             std::optional<GameAnswers>& snapshot, std::optional<std::vector<ProbeBlip>>& serviceBlips) {
         std::lock_guard lock(foundMtx);
         hashes.swap(foundHashes);
         positions.swap(foundAt);
         snapshot = std::exchange(loadSnapshot, std::nullopt);
+        serviceBlips = std::exchange(loadServiceBlips, std::nullopt);
         return finishedLoad;
     }
 

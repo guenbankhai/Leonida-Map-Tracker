@@ -558,12 +558,14 @@ std::string MapDataStore::nearestKeyAlong(const std::vector<std::string>& keys,
 
 void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
                                       size_t maxCount, std::vector<NearbyMarker>& out, bool withCollected,
-                                      int pinMode, const std::unordered_set<int64_t>* gameDupes) const {
+                                      int pinMode, const std::unordered_set<int64_t>* gameDupes,
+                                      double offsetWx, double offsetWy) const {
     out.clear();
     if (maxCount == 0) return;
     std::vector<int> candidates;
     // World grid: only markers within the maxDist square can qualify.
-    mapgenie.queryWorldRect(wx - maxDist, wy - maxDist, wx + maxDist, wy + maxDist, candidates);
+    mapgenie.queryWorldRect(wx - maxDist - std::max(0.0, offsetWx), wy - maxDist - std::max(0.0, offsetWy),
+                           wx + maxDist - std::min(0.0, offsetWx), wy + maxDist - std::min(0.0, offsetWy), candidates);
     for (int idx : candidates) {
         const Marker& m = mapgenie.markers[idx];
         if (m.catIndex < 0 || m.catIndex >= static_cast<int>(mapgenie.categories.size())) continue;
@@ -571,12 +573,14 @@ void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
         if (pinMode >= 0 && mapgenie.categories[m.catIndex].pinMode != pinMode) continue;
         if (pinMode == Config::kServicesPinMode &&
             gameDupes && gameDupes->count(m.id)) continue;
-        const double dist = std::hypot(m.wx - wx, m.wy - wy);
+        const double pinX = m.wx + (m.positionOverridden ? 0.0 : offsetWx);
+        const double pinY = m.wy + (m.positionOverridden ? 0.0 : offsetWy);
+        const double dist = std::hypot(pinX - wx, pinY - wy);
         if (dist > maxDist) continue;
         const Category& cat = mapgenie.categories[m.catIndex];
         const CategoryGroup* group = cat.groupIndex >= 0 && cat.groupIndex < static_cast<int>(mapgenie.groups.size())
             ? &mapgenie.groups[cat.groupIndex] : nullptr;
-        out.push_back({m.progressKey, m.wx, m.wy, dist, m.id, &cat, group, m.collectedCached, {idx}});
+        out.push_back({m.progressKey, pinX, pinY, dist, m.id, &cat, group, m.collectedCached, {idx}});
     }
     const auto nearer = [](const NearbyMarker& a, const NearbyMarker& b) {
         return a.dist != b.dist ? a.dist < b.dist : a.progressKey < b.progressKey;
@@ -589,10 +593,11 @@ void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
 }
 
 MarkerRef MapDataStore::pickWaypointTarget(double wx, double wy, int pinMode,
-                                              const std::unordered_set<int64_t>* gameDupes) const {
+                                              const std::unordered_set<int64_t>* gameDupes,
+                                              double offsetWx, double offsetWy) const {
     std::vector<NearbyMarker> matches;
     // Include dimmed pins in the search so a waypoint on one cannot select an adjacent item.
-    nearestUncollected(wx, wy, 20.0, 1, matches, true, pinMode, gameDupes);
+    nearestUncollected(wx, wy, 20.0, 1, matches, true, pinMode, gameDupes, offsetWx, offsetWy);
     return matches.empty() || matches.front().collected ? MarkerRef{} : matches.front().ref;
 }
 
