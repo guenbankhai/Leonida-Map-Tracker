@@ -1069,6 +1069,7 @@ void OverlayWindow::threadMain() {
             const bool readyToPublish = gameLoads != 0 && pinsDirty && tel.valid && (!settingsChanged || !mapOpen) &&
                 pinIconMode == m_state.cfg.pinMode &&
                 m_bridge->publishedIconsMade.load(std::memory_order_acquire) == pinIconAsked;
+            const bool newLoad = m_bridge->pinTargetsLoad.load(std::memory_order_relaxed) != gameLoads;
             if (readyToPublish && m_state.cfg.overlayEnabled) {
                 m_bridge->pinIconsMade(pinSprites);
                 // With dim on, the script thread applies the budget after checking which styles are available.
@@ -1097,10 +1098,10 @@ void OverlayWindow::threadMain() {
                     }
                     targets.push_back(target);
                 }
-                m_bridge->setGamePinTargets(std::move(targets), dimCollected);
+                m_bridge->setGamePinTargets(std::move(targets), dimCollected, newLoad);
                 pinsDirty = false;
             } else if (readyToPublish) {
-                m_bridge->setGamePinTargets({});
+                m_bridge->setGamePinTargets({}, false, newLoad);
                 pinsDirty = false;
             }
             if (readyToPublish) m_bridge->pinTargetsLoad.store(gameLoads, std::memory_order_release);
