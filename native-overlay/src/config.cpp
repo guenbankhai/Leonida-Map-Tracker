@@ -208,6 +208,8 @@ bool Config::load(const std::filesystem::path& iniPath, BackgroundWriter* writer
             statProbe = parseBool(v, false);
         } else if (k == "perf_log") {
             perfLog = parseBool(v, false);
+        } else if (k == "focus_probe") {
+            focusProbe = parseBool(v, false);
         } else if (k == "blip_probe") {
             blipProbe = parseBool(v, false);
         } else if (k == "game_sync") {
@@ -254,6 +256,7 @@ bool Config::save(const std::filesystem::path& iniPath, BackgroundWriter* writer
     f << "minimap_blip_style=" << pinFallbackStyle << "\n";
     if (overlayCopy) f << "overlay_copy=1\n";
     if (statProbe) f << "stat_probe=1\n";
+    if (focusProbe) f << "focus_probe=1\n";
     if (blipProbe) f << "blip_probe=1\n";
     f << "perf_log=" << (perfLog ? 1 : 0) << "\n";
     if (cursorProbe) f << "cursor_probe=" << cursorProbe << "\n";

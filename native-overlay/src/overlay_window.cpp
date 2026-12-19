@@ -2,6 +2,7 @@
 #include "background_writer.h"
 #include "event_work.h"
 #include "blip_pool_win.h"
+#include "focus_probe_win.h"
 #include "safe_file.h"
 #include "game_pin_icons.h"
 #include "game_build.h"
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <unordered_map>
 
@@ -669,6 +671,14 @@ void OverlayWindow::threadMain() {
     float projectedDpi = 0;
     double projectedOffsetX = 0, projectedOffsetY = 0;
     double mapOpenSec = 0.0;
+    std::unique_ptr<FocusProbe> focusProbe;
+    if (m_state.cfg.focusProbe) {
+        if (m_bridge && m_bridge->gameBase && m_bridge->gameVersion == kKnownGameBuild) {
+            focusProbe = std::make_unique<FocusProbe>();
+        } else {
+            vh::log("Focus probe: unsupported game build");
+        }
+    }
     const auto overlayOpen = [this] {  // the window is over the game anyway
         return m_state.nativeMap.active || m_state.menuOpen;
     };
@@ -1116,6 +1126,7 @@ void OverlayWindow::threadMain() {
                 m_state.visiblePins.clear();
             }
             m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
+            if (focusProbe) focusProbe->tick(nowSec, m_state, *m_bridge);
         }
 
         if (pictureBeforeInput != overlayHasPicture(m_state, m_screenFaded)) syncToGameWindow();

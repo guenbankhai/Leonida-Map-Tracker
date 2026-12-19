@@ -40,6 +40,20 @@ inline const char* blipPoolError(PoolRead result) {
            result == PoolRead::Layout ? "layout mismatch" : "fault while reading";
 }
 
+// Call inside an SEH scope. The header and flags can move while the map runs.
+inline PoolRead captureBlipPoolHeader(uintptr_t poolGlobal, BlipPoolHeader* header, ReadableCache& cache) {
+    if (!blipMemoryReadable(poolGlobal, sizeof(uintptr_t), cache)) return PoolRead::NoPool;
+    const uintptr_t pool = *reinterpret_cast<const uintptr_t*>(poolGlobal);
+    if (pool == 0 || !blipMemoryReadable(pool, 0x34u, cache)) return PoolRead::NoPool;
+    std::memcpy(&header->entries, reinterpret_cast<const void*>(pool + 0x00u), sizeof(header->entries));
+    std::memcpy(&header->stride, reinterpret_cast<const void*>(pool + 0x08u), sizeof(header->stride));
+    std::memcpy(&header->count, reinterpret_cast<const void*>(pool + 0x0Cu), sizeof(header->count));
+    std::memcpy(&header->flags, reinterpret_cast<const void*>(pool + 0x28u), sizeof(header->flags));
+    std::memcpy(&header->mask, reinterpret_cast<const void*>(pool + 0x30u), sizeof(header->mask));
+    if (!blipPoolLayoutOk(*header)) return PoolRead::Layout;
+    return PoolRead::Ok;
+}
+
 // Read-only walk of the game's blip pool (kBlipPoolRva). No C++ object to unwind in here:
 // a fault ends the walk under SEH instead of the game.
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,
@@ -49,16 +63,9 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
     *unreadable = 0;
     __try {
         ReadableCache cache;
-        if (!blipMemoryReadable(poolGlobal, sizeof(uintptr_t), cache)) return PoolRead::NoPool;
-        const uintptr_t pool = *reinterpret_cast<const uintptr_t*>(poolGlobal);
-        if (pool == 0 || !blipMemoryReadable(pool, 0x34u, cache)) return PoolRead::NoPool;
         BlipPoolHeader current{};
-        std::memcpy(&current.entries, reinterpret_cast<const void*>(pool + 0x00u), sizeof(header->entries));
-        std::memcpy(&current.stride, reinterpret_cast<const void*>(pool + 0x08u), sizeof(header->stride));
-        std::memcpy(&current.count, reinterpret_cast<const void*>(pool + 0x0Cu), sizeof(header->count));
-        std::memcpy(&current.flags, reinterpret_cast<const void*>(pool + 0x28u), sizeof(header->flags));
-        std::memcpy(&current.mask, reinterpret_cast<const void*>(pool + 0x30u), sizeof(header->mask));
-        if (!blipPoolLayoutOk(current)) return PoolRead::Layout;
+        const auto result = captureBlipPoolHeader(poolGlobal, &current, cache);
+        if (result != PoolRead::Ok) return result;
         if (cursor && *cursor != 0 && (header->entries != current.entries || header->stride != current.stride ||
             header->count != current.count || header->flags != current.flags || header->mask != current.mask))
             return PoolRead::Layout;

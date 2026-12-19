@@ -27,6 +27,7 @@
 #include "../src/json_mini.h"
 #include <sstream>
 #include "../src/app_state.h"
+#include "../src/focus_diff.h"
 #include "../src/blip_probe.h"
 #include "../src/input_controller.h"
 #include "../src/key_conflicts.h"
@@ -669,6 +670,29 @@ int main(int argc, char** argv) {
     }
     std::printf("[PASS] CameraSyncBuffer latency compensation, dedup, resting anchor & stop-decay verified\n");
 
+    {
+        std::vector<lmap::FocusRecord> previous{{0x101, 10, {}}, {0x201, 20, {}},
+                                                {0x301, 30, {}}, {0x401, 40, {}}};
+        auto current = previous;
+        current[1].bytes[0x114] = 8;
+        current[0].bytes[1] = current[2].bytes[1] = 1;
+        current[0].bytes[2] = current[1].bytes[2] = current[2].bytes[2] = 2;
+        current[3] = {0x401, 41, {}};
+        current[3].bytes[3] = 3;
+        current.push_back({0x501, 50, {}});
+        current.back().bytes[4] = 4;
+        std::vector<lmap::FocusOffsetDiff> offsets;
+        CHECK(lmap::diffFocusRecords(previous, current, offsets) == 3);
+        CHECK(offsets[0x114].count == 1);
+        CHECK(offsets[0x114].changes[0].handle == 0x201);
+        CHECK(offsets[0x114].changes[0].mapGenieId == 20);
+        CHECK(offsets[0x114].changes[0].before == 0 && offsets[0x114].changes[0].after == 8);
+        CHECK(offsets[1].count == 2);
+        CHECK(offsets[2].count == 3);
+        CHECK(offsets[3].count == 0 && offsets[4].count == 0);
+        CHECK(lmap::diffFocusRecords({}, current, offsets) == 0);
+        CHECK(offsets[0x114].count == 0);
+    }
     {
         // Blip probe: the pool's slot rule (VISE 0.8.0) and the nearest marker within the distance
         CHECK(lmap::blipSlotUsed(0x05000003u, 0x3u));
