@@ -1,4 +1,4 @@
-"""Prepend the reviewed safe codes and clues to the shipped marker descriptions.
+"""Build plain marker descriptions and prepend the reviewed safe codes and clues.
 
     python scripts/build_safe_codes.py [--check] [--data assets/data]
 """
@@ -7,6 +7,8 @@ import argparse
 import json
 import re
 from pathlib import Path
+
+from game_item_rules import safe_lines
 
 
 DATA = Path(__file__).resolve().parents[1] / "assets" / "data"
@@ -18,6 +20,41 @@ FORMATS = {
 CODE_PATTERN = r"[0-9]{4,6}"
 # Keep the intro short enough to leave room in the four-line popup body.
 MAX_INTRO_LENGTH = 90
+
+
+LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^()\n]|\([^()\n]*\))*\)")
+ITALIC = re.compile(r"(?<!\w)([_*])([^\n]+?)\1(?!\w)")
+URL = re.compile(r"(?i)<?(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>]+>?")
+LINK_ONLY_LABELS = {"safe", "here", "link", "this pin", "coffre", "ici", "lien", "k?t", "t?i ??y"}
+VALUABLE_HEADINGS = {"Key Valuables:", "Butin principal :", "Chi?n l?i ph?m ch?nh:"}
+
+
+def plain_description(description, operation=False):
+    lines = []
+    for line in description.splitlines():
+        line = line.replace("**", "").strip()
+        label = re.sub(r"^[-*+]\s+", "", line)
+        link = LINK.fullmatch(label)
+        if (link and link[1].strip().casefold() in LINK_ONLY_LABELS
+                or operation and line == "- S?curit?"):
+            continue
+        line = re.sub(r"^#{1,6}\s+", "", line)
+        had_text = bool(line)
+        line = URL.sub("", LINK.sub(r"\1", line)).strip()
+        line = ITALIC.sub(r"\2", line)
+        if (had_text and not line) or line in {"-", "*", "+"}:
+            continue
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    while lines and (not lines[-1] or lines[-1] in VALUABLE_HEADINGS):
+        lines.pop()
+    return "\n".join(lines)
+
+
+def operation_safes(dataset):
+    return [(operation[3:], safe[3:]) for _, operation, safe in
+            (line.split() for line in safe_lines(dataset))]
+
 
 
 def load_intros(path):
@@ -67,15 +104,26 @@ def prepend_intro(description, intro, lang):
     return f"{intro}\n\n{description}" if description else intro
 
 
-def apply_descriptions(markers, intros, lang):
+def apply_descriptions(markers, intros, lang, operations):
     missing = sorted(intros.keys() - markers.keys())
     if missing:
         raise ValueError(f"{lang}: missing markers {', '.join('mg:' + key for key in missing)}")
+    linked_intros = {}
+    for operation, safe in operations:
+        if safe in intros:
+            linked_intros.setdefault(operation, []).append(intros[safe][lang])
+    missing = linked_intros.keys() - markers.keys()
+    if missing:
+        raise ValueError(f"{lang}: missing operation markers {', '.join(sorted(missing))}")
+    operation_ids = {operation for operation, _ in operations}
     changed = False
-    for key, translated in intros.items():
-        marker = markers[key]
+    for key, marker in markers.items():
         before = marker.get("desc", "")
-        after = prepend_intro(before, translated[lang], lang)
+        after = plain_description(before, key in operation_ids)
+        if key in intros:
+            after = prepend_intro(after, intros[key][lang], lang)
+        if key in linked_intros:
+            after = prepend_intro(after, "\n\n".join(linked_intros[key]), lang)
         if before != after:
             marker["desc"] = after
             changed = True
@@ -84,7 +132,7 @@ def apply_descriptions(markers, intros, lang):
 
 def apply_to_mapgenie(dataset, intros):
     markers = {str(marker["id"]): marker for marker in dataset["markers"]}
-    return apply_descriptions(markers, intros, "en")
+    return apply_descriptions(markers, intros, "en", operation_safes(dataset))
 
 
 def main():
@@ -96,17 +144,23 @@ def main():
     try:
         intros = load_intros(args.data / "safe_codes.txt")
         outputs = {}
-        for lang in FORMATS:
-            name = "mapgenie.json" if lang == "en" else f"markers.{lang}.json"
-            path = args.data / name
-            document = json.loads(path.read_bytes())
+        mapgenie = json.loads((args.data / "mapgenie.json").read_bytes())
+        operations = operation_safes(mapgenie)
+        languages = {lang: args.data / f"markers.{lang}.json" for lang in FORMATS if lang != "en"}
+        languages.update({path.name[8:-5]: path for path in args.data.glob("markers.*.json")})
+        for lang, path in {"en": args.data / "mapgenie.json", **languages}.items():
+            name = path.name
             if lang == "en":
+                document = mapgenie
                 changed = apply_to_mapgenie(document, intros)
                 repeat_changed = apply_to_mapgenie(document, intros)
                 options = {"separators": (",", ":")}
             else:
-                changed = apply_descriptions(document["markers"], intros, lang)
-                repeat_changed = apply_descriptions(document["markers"], intros, lang)
+                document = json.loads(path.read_bytes())
+                localized_intros = intros if lang in FORMATS else {}
+                localized_operations = operations if lang in FORMATS else []
+                changed = apply_descriptions(document["markers"], localized_intros, lang, localized_operations)
+                repeat_changed = apply_descriptions(document["markers"], localized_intros, lang, localized_operations)
                 options = {"indent": 1, "sort_keys": True}
             if repeat_changed:
                 raise ValueError(f"{name}: repeated safe-code injection changed descriptions")
@@ -120,7 +174,7 @@ def main():
         parser.exit(1, f"Regenerate {stale} with scripts/build_safe_codes.py\n")
     for path, contents in outputs.items():
         path.write_text(contents, encoding="utf-8")
-    print(f"Checked {len(intros)} safe pin descriptions in EN, FR and VI.")
+    print(f"Checked plain descriptions and {len(intros)} reviewed safe codes in EN, FR and VI.")
 
 
 if __name__ == "__main__":

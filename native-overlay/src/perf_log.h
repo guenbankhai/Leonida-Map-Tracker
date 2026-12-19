@@ -23,13 +23,37 @@ inline int64_t qpcFrequency() {
 }
 class TickBudget {
 public:
+    using Counter = int64_t (*)();
+
+    explicit TickBudget(Counter counter = qpcNow, int64_t duration = qpcFrequency() / 2000)
+        : m_counter(counter), m_duration(duration) {}
+
     bool available() const {
-        const auto now = qpcNow();
-        if (m_end == 0) m_end = now + qpcFrequency() / 2000;
+        const auto now = m_counter();
+        if (m_end == 0) m_end = now + m_duration;
         return now < m_end;
     }
 private:
+    Counter m_counter;
+    int64_t m_duration;
     mutable int64_t m_end = 0;
+};
+
+struct ScanPassTiming {
+    uint64_t totalUs = 0;
+    uint64_t maxUs = 0;
+    unsigned ticks = 0;
+
+    void add(uint64_t us) {
+        totalUs += us;
+        maxUs = std::max(maxUs, us);
+        ++ticks;
+    }
+
+    void report(const char* result, uint32_t slots) const {
+        if (ticks) vh::log("Perf stock scan %s slots=%u total_ms=%.3f ticks=%u max_tick_ms=%.3f",
+                           result, slots, totalUs / 1000.0, ticks, maxUs / 1000.0);
+    }
 };
 
 class PerfLog {

@@ -1,4 +1,4 @@
-"""Suggest sprite mappings from blip_probe.txt and MapGenie world coordinates."""
+"""Suggest Services sprite mappings from blip_probe.txt and MapGenie world coordinates."""
 
 import argparse
 import json
@@ -7,6 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_DISTANCE = 15.0
+# Confirmed at all three observed Pay 'N' Spray positions.
+REVIEWED_SERVICES = {0x40523E2E: 29029}
 
 
 def main():
@@ -18,6 +20,10 @@ def main():
     data = json.loads((data_dir / "mapgenie.json").read_text(encoding="utf-8"))
     categories = {c["id"]: c["name"] for group in data["groups"] for c in group["categories"]}
     markers = [(m["wx"], m["wy"], m["catId"]) for m in data["markers"]]
+
+    services = {int(cat) for cat, mode in
+                (line.split() for line in (data_dir / "pin_modes.txt").read_text().splitlines()
+                 if line and not line.startswith("#")) if mode == "0"}
 
     sprite_categories = {}
     for line in args.probe.read_text(encoding="utf-8-sig").splitlines():
@@ -32,10 +38,11 @@ def main():
         distance, category = min((math.hypot(mx - x, my - y), cat) for mx, my, cat in markers)
         sprite_categories.setdefault(sprite, set()).add(category if distance <= MAX_DISTANCE else None)
 
-    accepted = sorted((sprite, next(iter(ids))) for sprite, ids in sprite_categories.items()
-                      if len(ids) == 1 and None not in ids)
-    print(f"{len(accepted)} candidates. Verify the stock labels before updating game_blip_types.txt.")
-    for sprite, category in accepted:
+    candidates = {sprite: next(iter(ids)) for sprite, ids in sprite_categories.items()
+                  if len(ids) == 1 and ids <= services}
+    candidates.update(REVIEWED_SERVICES)
+    print(f"{len(candidates)} candidates. Verify the stock labels before updating game_blip_types.txt.")
+    for sprite, category in sorted(candidates.items()):
         print(f"{sprite:08X} {category} {categories[category]}")
 
 

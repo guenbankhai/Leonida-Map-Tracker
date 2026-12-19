@@ -17,13 +17,11 @@ struct EventWork {
     bool validate;
     bool sync;
     bool waypoint;
-    bool duplicates;
 };
 constexpr EventWork workFor(GameEvent event, bool mapOpen = false) {
     return {event != GameEvent::PauseKey && (event != GameEvent::Settings || !mapOpen),
             event == GameEvent::Load || event == GameEvent::MapClose,
             event == GameEvent::Load || event == GameEvent::MapClose || event == GameEvent::PauseKey,
-            event == GameEvent::Load || event == GameEvent::MapClose,
             event == GameEvent::Load || event == GameEvent::MapClose};
 }
 

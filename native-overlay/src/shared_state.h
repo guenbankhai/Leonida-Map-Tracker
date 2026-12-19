@@ -75,6 +75,7 @@ struct SharedBridge {
     std::atomic<uint64_t> pinTargetsMapClose{0};
     std::shared_ptr<const GameItemMap> gameItems;
     std::unordered_set<uint32_t> stockSprites;
+    std::atomic<int> activePinMode{-1};
     PerfLog perf;
     void* gameBase = nullptr;
     uint32_t gameVersion = 0;

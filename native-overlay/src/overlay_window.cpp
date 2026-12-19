@@ -1,7 +1,6 @@
 #include "overlay_window.h"
 #include "background_writer.h"
 #include "event_work.h"
-#include "blip_pool_win.h"
 #include "focus_probe_win.h"
 #include "safe_file.h"
 #include "game_pin_icons.h"
@@ -510,7 +509,7 @@ void OverlayWindow::threadMain() {
     std::ifstream typesFile(m_state.baseDir / "data" / "game_blip_types.txt");
     const auto blipTypes = loadGameBlipTypes(typesFile, m_state.data.mapgenie);
     std::unordered_set<uint32_t> probeKnownSprites;
-    bool probeFileWritten = false;
+    bool probeFileQueued = false;
     if (m_state.cfg.blipProbe) {
         std::ifstream spriteFile(m_state.baseDir.parent_path().parent_path() / "scripts" / "lib" / "game_ui_sprites.luau");
         std::string sprites((std::istreambuf_iterator<char>(spriteFile)), std::istreambuf_iterator<char>());
@@ -522,7 +521,6 @@ void OverlayWindow::threadMain() {
     std::unordered_set<int64_t> gameDupes;
     std::vector<ProbeBlip> gameStockBlips;
     double dupeOffsetX = m_state.cfg.offsetWx, dupeOffsetY = m_state.cfg.offsetWy;
-    double pauseProbeDueSec = 0.0;
 
     m_state.data.applyMarkerLanguage(m_state.baseDir / "data", m_state.cfg.uiLanguage);
     auto items = std::make_shared<GameItemMap>();
@@ -589,8 +587,8 @@ void OverlayWindow::threadMain() {
     if (m_bridge) {
         m_mapCam.init(m_bridge->gameBase, m_bridge->gameVersion);
         m_bridge->gameItems = items;
-        for (const auto& modeTypes : blipTypes)
-            for (const auto& [sprite, category] : modeTypes) m_bridge->stockSprites.insert(sprite);
+        for (const auto& entry : blipTypes) m_bridge->stockSprites.insert(entry.first);
+        m_bridge->activePinMode.store(m_state.cfg.overlayEnabled ? m_state.cfg.pinMode : -1, std::memory_order_release);
         m_bridge->targetMarkerEnabled.store(m_state.cfg.targetMarker && m_state.cfg.overlayEnabled);
         m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled);
         m_bridge->startupReady.store(true, std::memory_order_release);
@@ -742,22 +740,6 @@ void OverlayWindow::threadMain() {
             }
             m_state.resyncStatus = resyncStatus;
 
-            if (m_state.cfg.blipProbe && m_bridge->gameBase && m_bridge->gameVersion == kKnownGameBuild && mapOpen) {
-                if (!wasMapOpen) pauseProbeDueSec = nowSec + 0.5;  // Give the pause map time to populate.
-                if (pauseProbeDueSec != 0.0 && nowSec >= pauseProbeDueSec) {
-                    pauseProbeDueSec = 0.0;
-                    BlipPoolHeader header;
-                    size_t alive = 0;
-                    uint32_t unreadable = 0;
-                    const auto result = readBlipPool(reinterpret_cast<uintptr_t>(m_bridge->gameBase) + kBlipPoolRva,
-                                                     &header, nullptr, kBlipPoolMaxCount, &alive, &unreadable);
-                    if (result == PoolRead::Ok) {
-                        vh::log("Blip probe: pause map open, %zu alive blips (%u slots unreadable)", alive, unreadable);
-                    } else {
-                        vh::log("Blip probe: pause map open, %s", blipPoolError(result));
-                    }
-                }
-            }
         }
 
         // Game progress sync: hashes found by the script thread's scan. 'p' items come without a
@@ -781,11 +763,9 @@ void OverlayWindow::threadMain() {
                 dupeOffsetX = m_state.cfg.offsetWx;
                 dupeOffsetY = m_state.cfg.offsetWy;
                 if (replaceGameDupes(gameDupes, gameStockBlips, [&](const ProbeBlip& blip) -> std::optional<int64_t> {
-                    for (const auto& modeTypes : blipTypes) {
-                        if (const auto* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, modeTypes,
-                                                                   dupeOffsetX, dupeOffsetY))
-                            return marker->id;
-                    }
+                    if (const auto* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, blipTypes,
+                                                               dupeOffsetX, dupeOffsetY))
+                        return marker->id;
                     return std::nullopt;
                 })) {
                     pinsDirty |= workFor(GameEvent::Duplicates).pins;
@@ -980,8 +960,7 @@ void OverlayWindow::threadMain() {
         // map is open), each kept off the minimap by a modifier
         if (m_bridge) {
             for (const auto& scan : m_bridge->takeResearchBlips()) {
-                std::ofstream out(m_state.baseDir / "blip_probe.txt", probeFileWritten ? std::ios::app : std::ios::trunc);
-                probeFileWritten = true;
+                std::ostringstream out;
                 char line[256];
                 std::snprintf(line, sizeof(line),
                               "# run %d: player (%.1f, %.1f, %.1f), pool count %u, %zu game blips, %zu of the mod left out, %u slots unreadable\n",
@@ -1025,7 +1004,8 @@ void OverlayWindow::threadMain() {
                 summary("category", byCategory);
                 out << "# without fixed coordinates, left out: " << nonFixed
                     << "\n# at (0, 0), left out: " << atOrigin << "\n\n";
-                vh::log("Blip probe: run %d written to blip_probe.txt", scan.run);
+                writer.submitLog(m_state.baseDir / "blip_probe.txt", std::move(out).str(), !probeFileQueued);
+                probeFileQueued = true;
             }
         }
 
@@ -1099,6 +1079,8 @@ void OverlayWindow::threadMain() {
             if (publishedConfig != m_state.configRevision) {
                 publishedConfig = m_state.configRevision;
                 m_bridge->publishHotkeys(m_state.cfg);
+                m_bridge->activePinMode.store(m_state.cfg.overlayEnabled ? m_state.cfg.pinMode : -1,
+                                              std::memory_order_release);
                 m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled,
                                                     std::memory_order_relaxed);
             }

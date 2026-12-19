@@ -177,8 +177,8 @@ def activity_lines(mapgenie):
     for marker in mapgenie["markers"]:
         category, key = categories[marker["catId"]], "mg:%d" % marker["id"]
         if category == "Top Fun Drones":
-            venue = re.search(r"\*\*Type:\*\* (.+)", marker["desc"]).group(1)
-            number = int(re.search(r"\*\*Race Number:\*\* (\d)", marker["desc"]).group(1))
+            venue = re.search(r"^(?:\*\*)?Type:(?:\*\*)? (.+)$", marker["desc"], re.M).group(1)
+            number = int(re.search(r"^(?:\*\*)?Race Number:(?:\*\*)? (\d+)$", marker["desc"], re.M).group(1))
             owner = norm(venue).replace(" ", "")
             owner = DRONE_VENUES.get(owner, owner)
             route = "route" + "abc"[number - 1]

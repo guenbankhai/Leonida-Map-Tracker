@@ -76,7 +76,7 @@ def add_yellow_boxes(data: Path, positions=None):
         en, fr = notes[m["id"]]
         markers.append({
             "id": m["id"], "catId": CATEGORY_ID, "title": f"{CATEGORY} – {region}",
-            "desc": f"**Location:** {en}" if en else "",
+            "desc": f"Location: {en}" if en else "",
             "tx": m["tx"], "ty": m["ty"], "wx": m["wx"], "wy": m["wy"],
         })
         french[str(m["id"])] = {"desc": f"Emplacement : {fr}" if fr else "", "title": f"{NAMES['fr']} – {region}"}

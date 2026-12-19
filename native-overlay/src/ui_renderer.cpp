@@ -1,6 +1,7 @@
 #include "ui_renderer.h"
 #include "game_pin_look.h"
 #include "coords.h"
+#include "popup_text.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -568,8 +569,8 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
     if (s <= 0.0f) return;
 
     const float contentWidth = popupWidth - 2.0f * detailPad;
-    const std::wstring_view desc = preview ? std::wstring_view(tr(st, "pins.popup.sample_body"))
-                                           : std::wstring_view(marker->displayDescription());
+    const auto desc = plainPopupDescription(preview ? std::wstring_view(tr(st, "pins.popup.sample_body"))
+                                                    : std::wstring_view(marker->displayDescription()));
     Microsoft::WRL::ComPtr<IDWriteTextLayout> body;
     float bodyHeight = 0.0f;
     if (!desc.empty() && SUCCEEDED(m_dwrite->CreateTextLayout(desc.data(), static_cast<UINT32>(desc.size()),

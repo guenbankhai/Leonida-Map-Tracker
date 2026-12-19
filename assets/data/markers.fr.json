@@ -598,46 +598,46 @@
    "desc": "Renonciation : $5\nGammes:\n- Gamme de feux sans griffin\n- Gamme 3 points de Griffin\n- Gamme de crochets Griffin\n- Gamme de boucles de Griffin\n- Gamme de Maze Griffin\n- Gamme de composés de griffin\n- Gamme de villas Griffin"
   },
   "1089581": {
-   "desc": "_Une plage ouverte où vous pouvez tirer des cibles aussi longtemps que vous le souhaitez, en utilisant l'arme de votre choix._"
+   "desc": "Une plage ouverte où vous pouvez tirer des cibles aussi longtemps que vous le souhaitez, en utilisant l'arme de votre choix."
   },
   "1089582": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Déplacer entre trois stations en ligne droite, en retirant les cibles à chacune. Terminer avec le temps le plus bas possible._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nDéplacer entre trois stations en ligne droite, en retirant les cibles à chacune. Terminer avec le temps le plus bas possible."
   },
   "1089583": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Enlever les cibles à quatre stations, en courbant vers la droite au fur et à mesure que vous progressez._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nEnlever les cibles à quatre stations, en courbant vers la droite au fur et à mesure que vous progressez."
   },
   "1089584": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Déplacer dans une courte boucle, enlever des cibles à sept postes de tir._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nDéplacer dans une courte boucle, enlever des cibles à sept postes de tir."
   },
   "1089585": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Déplacer autour d'un long circuit et tirer sur les cibles à quatre postes de tir._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nDéplacer autour d'un long circuit et tirer sur les cibles à quatre postes de tir."
   },
   "1089586": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Négocier un composé fortifié et éliminer les cibles à l'intérieur._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nNégocier un composé fortifié et éliminer les cibles à l'intérieur."
   },
   "1089587": {
-   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\n_Déplacer à travers une série de villas résidentielles, en prenant des cibles au fur et à mesure._"
+   "desc": "Classe : Pistol, fusil de chasse, fusil de chasse\nDéplacer à travers une série de villas résidentielles, en prenant des cibles au fur et à mesure."
   },
   "1089588": {
    "desc": "Gammes:\n- Ranche de Rodgers Gamme de saloon\n- Range de chasse aux ranchs Rodgers\n- Rodgers Ranch Gamme de zombies\n- Rodgers Ranch Cops & Gamme de voleurs\n- Gamme de marché de ranch Rodgers\n- Ranch de Rodgers Gamme Alien"
   },
   "1089589": {
-   "desc": "Classe :\n- Débutant : Revolver\n- Intermédiaire : Tactique\n- Avancé : Revolver\n- Maître : Tactique Rifle\n_Une gamme de saloons Wild West, pleine de bandits futuristes._"
+   "desc": "Classe :\n- Débutant : Revolver\n- Intermédiaire : Tactique\n- Avancé : Revolver\n- Maître : Tactique Rifle\nUne gamme de saloons Wild West, pleine de bandits futuristes."
   },
   "1089590": {
-   "desc": "Classe :\n- Débutant: Pistol\n- Intermédiaire : fusil de chasse\n- Avancé : Rifle tactique\n- Maître: Pistol\n_Un domaine boisé où vous pouvez essayer votre main à la chasse._"
+   "desc": "Classe :\n- Débutant: Pistol\n- Intermédiaire : fusil de chasse\n- Avancé : Rifle tactique\n- Maître: Pistol\nUn domaine boisé où vous pouvez essayer votre main à la chasse."
   },
   "1089591": {
-   "desc": "Classe :\n- Débutant: Sous-machine Gun\n- Intermédiaire : fusil de chasse\n- Avancé : Fusil d'assaut\n- Maître : fusil de chasse\n_Une gamme représentant une apocalypse zombie._"
+   "desc": "Classe :\n- Débutant: Sous-machine Gun\n- Intermédiaire : fusil de chasse\n- Avancé : Fusil d'assaut\n- Maître : fusil de chasse\nUne gamme représentant une apocalypse zombie."
   },
   "1089592": {
-   "desc": "Classe : Sniper Rifle\n_Une gamme basée sur une station-service avec un vol en cours._"
+   "desc": "Classe : Sniper Rifle\nUne gamme basée sur une station-service avec un vol en cours."
   },
   "1089593": {
-   "desc": "Classe :\n- Débutant: Pistol, Revolver\n- Intermédiaire : Pistol, renouvelable\n- Avancé : Gun sous-machine, rafale d'assaut\n- Maître : Pistol, Revolver\n_Une gamme représentant une rencontre avec des visiteurs d'un autre monde._"
+   "desc": "Classe :\n- Débutant: Pistol, Revolver\n- Intermédiaire : Pistol, renouvelable\n- Avancé : Gun sous-machine, rafale d'assaut\n- Maître : Pistol, Revolver\nUne gamme représentant une rencontre avec des visiteurs d'un autre monde."
   },
   "1089594": {
-   "desc": "Classe : Pistol\n_Une gamme ressemblant à un marché fermier plein de produits frais._"
+   "desc": "Classe : Pistol\nUne gamme ressemblant à un marché fermier plein de produits frais."
   },
   "1089595": {
    "desc": "Frais d'adhésion : $750\nCaractéristiques :\n- Produits alimentaires\n- Changement de salle"
@@ -2498,28 +2498,28 @@
    "desc": "Sécurité : Faible\nValeur du butin : $100 - $1,000"
   },
   "1090284": {
-   "desc": "_Randy va acheter certains véhicules haut de gamme dans son showroom, et offre des réparations et des resprays._"
+   "desc": "Randy va acheter certains véhicules haut de gamme dans son showroom, et offre des réparations et des resprays."
   },
   "1090285": {
-   "desc": "_Moses achètera des véhicules non traqués à clé basse à son atelier automobile, et offrira des réparations et des récurs. Il les enregistrera également comme véhicules personnels, moyennant des frais._"
+   "desc": "Moses achètera des véhicules non traqués à clé basse à son atelier automobile, et offrira des réparations et des récurs. Il les enregistrera également comme véhicules personnels, moyennant des frais."
   },
   "1090286": {
    "desc": "Yasmani achètera des objets volés dans son magasin.\nPrix de décrochage :\n- Narcotiques: moyens\n- Bijoux: Plus haut\n- Bills marqués: le plus haut"
   },
   "1090287": {
-   "desc": "_Tyrone achètera des biens volés à son appartement, payant un bon prix pour les stupéfiants._\nPrix de décrochage :\n- Narcotiques: le plus haut\n- Bijoux: Moyenne\n- Factures marquées: Moyennes"
+   "desc": "Tyrone achètera des biens volés à son appartement, payant un bon prix pour les stupéfiants.\nPrix de décrochage :\n- Narcotiques: le plus haut\n- Bijoux: Moyenne\n- Factures marquées: Moyennes"
   },
   "1090288": {
-   "desc": "_Dunk paiera le peu qu'il peut pour toutes les marchandises volées déposées sur sa remorque._\nPrix de décrochage :\n- Narcotiques: Faible\n- Bijoux: Faible\n- Projets de loi marqués : très bas"
+   "desc": "Dunk paiera le peu qu'il peut pour toutes les marchandises volées déposées sur sa remorque.\nPrix de décrochage :\n- Narcotiques: Faible\n- Bijoux: Faible\n- Projets de loi marqués : très bas"
   },
   "1090289": {
-   "desc": "_Kenton effectue des plongées dans sa boutique à Key Lento. Il paiera les frais de recherche pour tout trésor trouvé sur le fond de l'océan, plus un bonus s'il trouve le bon acheteur._"
+   "desc": "Kenton effectue des plongées dans sa boutique à Key Lento. Il paiera les frais de recherche pour tout trésor trouvé sur le fond de l'océan, plus un bonus s'il trouve le bon acheteur."
   },
   "1090290": {
-   "desc": "_Brian paiera les narcotiques, les bijoux et les billets marqués déposés à son arrêt._\nPrix de décrochage :\n- Narcotiques: Très bas\n- Bijoux: Très bas\n- Projets de loi marqués : très bas"
+   "desc": "Brian paiera les narcotiques, les bijoux et les billets marqués déposés à son arrêt.\nPrix de décrochage :\n- Narcotiques: Très bas\n- Bijoux: Très bas\n- Projets de loi marqués : très bas"
   },
   "1090291": {
-   "desc": "_Bret, le vieil ami de l'armée de Jason, achètera des carcasses d'animaux dans son entreprise de transformation de viande._"
+   "desc": "Bret, le vieil ami de l'armée de Jason, achètera des carcasses d'animaux dans son entreprise de transformation de viande."
   },
   "1090292": {
    "desc": "Emplacement : Derrière le comptoir du bâtiment principal du parc Sunrise RV. Une clé de valeur de l'opération illégale de Kingfisher au parc Sunrise RV."
@@ -2540,7 +2540,7 @@
    "desc": "Code du coffre : 1819. Code : dans un e-mail sur l'ordinateur de la cuisine.\n\nEmplacement : Dans la cuisine du deuxième étage de la Safe House de Watson Bay à Watson Bay. Une clé de valeur de l'opération illégale de La Polilla Negra à la Safe House de Watson Bay."
   },
   "1090298": {
-   "desc": "_Pete vous donnera différents emplacements de dépôt aérien pour les narcotiques via texte à compléter._"
+   "desc": "Pete vous donnera différents emplacements de dépôt aérien pour les narcotiques via texte à compléter."
   },
   "1090299": {
    "desc": "Code du coffre : 1886. Code : sur l'ordinateur du rez-de-chaussée.\n\nEmplacement : Dans le coin du bureau du deuxième étage dans le bâtiment Palmer Fisheries à l'extrémité sud de Bobcat Key. Une clé de valeur de l'opération illégale La Polilla Negra à l'entrepôt de pêche Palmer."
@@ -6127,7 +6127,7 @@
    "title": "Serena – Argent"
   },
   "1091952": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Sécurité\n- Revolver de Kingfishers Akulus"
+   "desc": "Code du coffre : 6769. Code : sur un bloc-notes dans la cabane des Kingfishers.\n\nSécurité : Élevée\nButin principal :\n- Sécurité\n- Sécurité\n- Revolver de Kingfishers Akulus"
   },
   "1091953": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Requins Laird 350 Sniper\n- Sécurité"
@@ -6136,13 +6136,13 @@
    "desc": "Sécurité : Élevée\nButin principal :\n- Les Kingfishers W-22 Petit jeu Rifle"
   },
   "1091955": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Sécurité\n- Vapeur de contrebande Caracara Véhicule\n- Clounker 556 Fuseau d'assaut"
+   "desc": "Code du coffre : 6823. Code : sur la carte murale à l'étage.\n\nSécurité : Élevée\nButin principal :\n- Sécurité\n- Sécurité\n- Vapeur de contrebande Caracara Véhicule\n- Clounker 556 Fuseau d'assaut"
   },
   "1091956": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Gutterball Moreland 850 fusil de chasse\n- Montre Crowex Octane 'Orca'"
+   "desc": "Code du coffre : 0300. Code : sur la carte murale de Brooks Boatworks.\n\nSécurité : Élevée\nButin principal :\n- Sécurité\n- Gutterball Moreland 850 fusil de chasse\n- Montre Crowex Octane 'Orca'"
   },
   "1091957": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Véhicule dominateur de punaise\n- Déchiqueteuse VF5C SMG\n- Sécurité"
+   "desc": "Code du coffre : 6969. Code : sur la carte murale de Brooks Boatworks.\n\nSécurité : Élevée\nButin principal :\n- Véhicule dominateur de punaise\n- Déchiqueteuse VF5C SMG\n- Sécurité"
   },
   "1091958": {
    "desc": "Sécurité : Moyenne\nButin principal :\n- Kolt & Associates 556 Rifle d'assaut\n- Sécurité"
@@ -6151,16 +6151,16 @@
    "desc": "Sécurité : Élevée\nButin principal :\n- Kolt & Associates Vatra SMG\n- Sécurité\n- Vapeur Vérité et Justice Caracara Véhicule"
   },
   "1091960": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Marabunta Grande KZ-59 Fuseau d'assaut\n- Sécurité\n- Véhicule Albany Teniente Manana"
+   "desc": "Code du coffre : 7777. Code : peint sur le mur derrière le coffre.\n\nSécurité : Élevée\nButin principal :\n- Marabunta Grande KZ-59 Fuseau d'assaut\n- Sécurité\n- Véhicule Albany Teniente Manana"
   },
   "1091961": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Sécurité\n- Marabunta Grande Type 9 SMG\n- Véhicule Albany Verdant Buccaneer"
   },
   "1091962": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- La Polilla Negra KZ-59 Rifle d'assaut\n- Montre Crowex Octaine 'Elite'\n- Sécurité"
+   "desc": "Code du coffre : 1886. Code : sur l'ordinateur du rez-de-chaussée.\n\nSécurité : Élevée\nButin principal :\n- La Polilla Negra KZ-59 Rifle d'assaut\n- Montre Crowex Octaine 'Elite'\n- Sécurité"
   },
   "1091963": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- La Polilla Negra VF-G1 Rifle d'assaut\n- Sécurité\n- B&G Ark Royal Quantum Watch\n- Canis Black Moth Kamacho Véhicule"
+   "desc": "Code du coffre : 1819. Code : dans un e-mail sur l'ordinateur de la cuisine.\n\nSécurité : Élevée\nButin principal :\n- La Polilla Negra VF-G1 Rifle d'assaut\n- Sécurité\n- B&G Ark Royal Quantum Watch\n- Canis Black Moth Kamacho Véhicule"
   },
   "1091964": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Chapitre final Fusil de chasse à courte distance\n- Sécurité\n- Véhicule à corde de Bravado Devil"
@@ -6169,16 +6169,16 @@
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Chapitre final KVGA-12 Fusil de chasse"
   },
   "1091966": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Throttler Vero Shotgun\n- Wesetern Searing Zombie Bobber Véhicule"
+   "desc": "Code du coffre : 2121. Code : sur un bloc-notes dans le labo au rez-de-chaussée.\n\nSécurité : Élevée\nButin principal :\n- Sécurité\n- Throttler Vero Shotgun\n- Wesetern Searing Zombie Bobber Véhicule"
   },
   "1091967": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- LCC Monarch Avarus Véhicule\n- Revolver sans frais de transport .38\n- Sécurité"
+   "desc": "Code du coffre : 1982. Code : l'année sur le drapeau près de la sortie arrière.\n\nSécurité : Élevée\nButin principal :\n- LCC Monarch Avarus Véhicule\n- Revolver sans frais de transport .38\n- Sécurité"
   },
   "1091968": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Pegassi Charred Toros Véhicule\n- Chromium W-10 SMG"
   },
   "1091969": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Véhicule de tulipe de Gin Rose Declasse\n- Sécurité\n- San4San KZ-59 Fuite d'assaut"
+   "desc": "Code du coffre : 4444. Code : sur un pense-bête collé au frigo du bureau.\n\nSécurité : Élevée\nButin principal :\n- Véhicule de tulipe de Gin Rose Declasse\n- Sécurité\n- San4San KZ-59 Fuite d'assaut"
   },
   "1091970": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- San4San K17 Pistol\n- Buckingham Bourbon Windsor Véhicule"
@@ -6187,7 +6187,7 @@
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- San4San Gorse 425 fusil de chasse"
   },
   "1091972": {
-   "desc": "Sécurité : Faible\nButin principal :\n- Sécurité"
+   "desc": "Indice pour le coffre de l'appartement : un mot dans ce coffre.\n\nSécurité : Faible\nButin principal :\n- Sécurité"
   },
   "1091973": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Novak Laurent Argonaut - Bijoux Fantaisie\n- PTT Youngin$ K17 Pistol"
@@ -6196,16 +6196,16 @@
    "desc": "Sécurité : Moyenne\nButin principal :\n- B&G Ark Royal Ashore Watch"
   },
   "1091975": {
-   "desc": "## Édition Ultime Exclusive\nSécurité : Élevée\nButin principal :\n- Véhicule de Manchez Tropical Maibatsu\n- Eris Fresh DSG9 SMG\n- Sécurité"
+   "desc": "Édition Ultime Exclusive\nSécurité : Élevée\nButin principal :\n- Véhicule de Manchez Tropical Maibatsu\n- Eris Fresh DSG9 SMG\n- Sécurité"
   },
   "1091976": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Bombe à cerises Dundreary véhicule Chino\n- Sécurité\n- Le Pistolet Gardien ES9"
+   "desc": "Code du coffre : 8046. Code : sur la carte murale de Saber Shipping Facility.\n\nSécurité : Élevée\nButin principal :\n- Bombe à cerises Dundreary véhicule Chino\n- Sécurité\n- Le Pistolet Gardien ES9"
   },
   "1091977": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- B&G Ark Royal Ashore Watch\n- Guardia Brothers VF5 SMG"
+   "desc": "Code du coffre : 1122. Code : sur la carte murale du bureau.\n\nSécurité : Élevée\nButin principal :\n- Sécurité\n- B&G Ark Royal Ashore Watch\n- Guardia Brothers VF5 SMG"
   },
   "1091978": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Guardia Brothers FRA Assault Rifle\n- Sécurité\n- Crowex Ambassador Watch\n- Bienfaiteur Veilleuse Schafter"
+   "desc": "Code du coffre : 1965. Code : sur la carte murale de Saber Shipping Facility.\n\nSécurité : Élevée\nButin principal :\n- Guardia Brothers FRA Assault Rifle\n- Sécurité\n- Crowex Ambassador Watch\n- Bienfaiteur Veilleuse Schafter"
   },
   "1091979": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Imponte BloodBath Phoenix Véhicule\n- Sécurité"
@@ -6217,7 +6217,7 @@
    "desc": "Sécurité : Élevée\nButin principal :\n- VÉHICULE DE CULTIVATEUR VAPIDE\n- Sécurité\n- Vatra chronique SMG"
   },
   "1091982": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Véhicule Canis Gunrunner Kamacho\n- Crowex Octane Montre 'Midas'\n- Sécurité\n- GRX 556 Rifle d'assaut"
+   "desc": "Code du coffre : 9256. Code : sur le portable dans la pièce après le coffre.\n\nSécurité : Élevée\nButin principal :\n- Véhicule Canis Gunrunner Kamacho\n- Crowex Octane Montre 'Midas'\n- Sécurité\n- GRX 556 Rifle d'assaut"
   },
   "1091983": {
    "desc": "Sécurité : Faible\nButin principal :\n- Sécurité"
@@ -6226,7 +6226,7 @@
    "desc": "Sécurité : Faible\nButin principal :\n- Sécurité"
   },
   "1091985": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Véhicule Emerus à rame pourpre de Progen\n- Quartier Mile ES9 Pistol\n- Sécurité"
+   "desc": "Code du coffre : 5800. Code : dans un e-mail sur le PC du conteneur ouvert au nord.\n\nSécurité : Élevée\nButin principal :\n- Véhicule Emerus à rame pourpre de Progen\n- Quartier Mile ES9 Pistol\n- Sécurité"
   },
   "1091986": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité\n- Fusil de chasse Super400 hostile"
@@ -6235,7 +6235,7 @@
    "desc": "Sécurité : Moyenne\nButin principal :\n- Sécurité"
   },
   "1091988": {
-   "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité"
+   "desc": "Le code du coffre varie. Code : sur un pense-bête posé sur une table de travail.\n\nSécurité : Élevée\nButin principal :\n- Sécurité"
   },
   "1091989": {
    "desc": "Sécurité : Élevée\nButin principal :\n- Sécurité"
@@ -6466,7 +6466,7 @@
    "desc": "Emplacement : Sur le bord ouest de la carte est Capri. Voyagez le long de la route pour l'affleurement nord-ouest. Comme vous passez presque la vue de construction sur votre droite, de l'autre côté de la route est un manoir avec deux cônes de circulation renversés et deux bacs à l'avant. Marchez dans l'allée, et la chambre avec la garniture en bois en face de vous est le garage."
   },
   "1097629": {
-   "desc": "_Agit comme une introduction aux spots de méditation si précédemment manqués pendant le Chapitre 1 au_ Apprendre à méditer ensemble la tache\nType : Nécessite un partenaire"
+   "desc": "Agit comme une introduction aux spots de méditation si précédemment manqués pendant le Chapitre 1 au Apprendre à méditer ensemble la tache\nType : Nécessite un partenaire"
   },
   "1097630": {
    "desc": "Type : Individuel"
@@ -6493,10 +6493,10 @@
    "desc": "Type : Individuel"
   },
   "1097638": {
-   "desc": "_Disponible après avoir complété tous les autres spots de méditation_\nType : Nécessite un partenaire"
+   "desc": "Disponible après avoir complété tous les autres spots de méditation\nType : Nécessite un partenaire"
   },
   "1097659": {
-   "desc": "_Cette tache de méditation est automatiquement sollicitée pendant le Chapitre 1. Si manqué, cela peut être complété plus tard à l'Apprentissage à méditer ensemble spot_"
+   "desc": "Cette tache de méditation est automatiquement sollicitée pendant le Chapitre 1. Si manqué, cela peut être complété plus tard à l'Apprentissage à méditer ensemble spot"
   },
   "1097799": {
    "desc": "Emplacement : Au-dessus du rebord devant le kiosque du bar à huîtres Blue Shell Oyster Farms sur l'île la plus septentrionale de hte Sandbars",

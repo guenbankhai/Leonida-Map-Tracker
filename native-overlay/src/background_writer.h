@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -31,6 +33,13 @@ public:
         return true;
     }
 
+    void submitLog(std::filesystem::path path, std::string text, bool truncate) {
+        std::lock_guard lock(m_mutex);
+        if (m_stopping) return;
+        m_logs.push_back({std::move(path), std::move(text), truncate});
+        m_ready.notify_one();
+    }
+
     unsigned failures(const std::filesystem::path& path) {
         std::lock_guard lock(m_mutex);
         const auto entry = m_failures.find(path);
@@ -53,9 +62,25 @@ private:
         ValidatePrevious validatePrevious = nullptr;
         Clock::time_point due;
     };
+    struct LogJob {
+        std::filesystem::path path;
+        std::string text;
+        bool truncate;
+    };
     void run() {
         std::unique_lock lock(m_mutex);
-        while (!m_stopping || !m_pending.empty()) {
+        while (!m_stopping || !m_pending.empty() || !m_logs.empty()) {
+            if (!m_logs.empty()) {
+                auto job = std::move(m_logs.front());
+                m_logs.pop_front();
+                lock.unlock();
+                std::ofstream out(job.path, job.truncate ? std::ios::trunc : std::ios::app);
+                out << job.text;
+                out.close();
+                if (!out) vh::log("File writer: could not save %ls", job.path.c_str());
+                lock.lock();
+                continue;
+            }
             if (m_pending.empty()) {
                 m_ready.wait(lock);
                 continue;
@@ -95,6 +120,7 @@ private:
     std::mutex m_mutex;
     std::condition_variable m_ready;
     std::map<std::filesystem::path, Job> m_pending;
+    std::deque<LogJob> m_logs;
     std::map<std::filesystem::path, unsigned> m_failures;
     bool m_stopping = false;
     const Clock::duration m_debounce;

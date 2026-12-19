@@ -97,6 +97,7 @@ TERMS = {
 }
 
 MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\(https?://[^)\s]+\)")
+PLAIN_HEADING = re.compile(r"^([^:\n]+):[ \t]*")
 HEADING = re.compile(r"^\*\*([^*\n:]+:?)\*\*\s*:?\s*")
 ROUTE = re.compile(r"^(\d+)\s*-\s*(.+?)\s+to\s+(.+)$")
 
@@ -108,6 +109,10 @@ def description_lines(text):
         if bullet:
             line = line[2:]
         match = HEADING.match(line)
+        if not match:
+            plain = PLAIN_HEADING.match(line)
+            if plain and plain[1].lower() in HEADINGS:
+                match = plain
         heading = match[1].rstrip(":") if match else ""
         body = line[match.end():] if match else line
         yield bullet, heading, body.replace("**", "").strip()

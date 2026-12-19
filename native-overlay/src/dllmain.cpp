@@ -523,20 +523,22 @@ private:
     std::optional<float> m_ground;
 };
 
-void logFowProbe(std::ostream& out, const lmap::PlayerTelemetry& tel) {
+std::string sampleFowProbe(const lmap::PlayerTelemetry& tel, size_t index) {
     struct Point {
         const char* name;
         float dx, dy;
     };
     constexpr Point points[] = {{"player", 0, 0}, {"+X", 3000, 0}, {"-X", -3000, 0},
                                 {"+Y", 0, 3000}, {"-Y", 0, -3000}};
-    for (const auto& point : points) {
-        const vh::Vector3 at{static_cast<float>(tel.wx) + point.dx, static_cast<float>(tel.wy) + point.dy,
-                             static_cast<float>(tel.wz), 0.0f};
-        const bool revealed = vh::invoke<bool>(kIsLocationRevealedInFowArea, at, kFowArea);
-        out << "# FOW " << point.name << " (" << at.x << ", " << at.y << ", " << at.z << "): "
-            << (revealed ? "revealed" : "unrevealed") << '\n';
-    }
+    if (index >= std::size(points)) return {};
+    const auto& point = points[index];
+    const vh::Vector3 at{static_cast<float>(tel.wx) + point.dx, static_cast<float>(tel.wy) + point.dy,
+                         static_cast<float>(tel.wz), 0.0f};
+    const bool revealed = vh::invoke<bool>(kIsLocationRevealedInFowArea, at, kFowArea);
+    std::ostringstream out;
+    out << "# FOW " << point.name << " (" << at.x << ", " << at.y << ", " << at.z << "): "
+        << (revealed ? "revealed" : "unrevealed") << '\n';
+    return out.str();
 }
 
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
@@ -921,7 +923,7 @@ void scriptMain() {
         }
     };
 
-    // Read stock duplicate candidates for every mode on load and map close.
+    // Read Services duplicate candidates on load, map close and entry into Services.
     const bool canReadBlips = g_bridge.gameVersion == kSyncBuild && g_bridge.gameBase;
     const bool blipProbeOn = startupConfig.blipProbe && canReadBlips;
     const bool canQueryFow = blipProbeOn && vh::nativeAvailable(kIsLocationRevealedInFowArea);
@@ -929,14 +931,17 @@ void scriptMain() {
     std::vector<lmap::ProbeBlip> probeBlips;
     lmap::BlipPoolHeader probeHeader;
     uint32_t poolCursor = 0;
-    std::array<lmap::ProbeBlip, 32> poolScratch;
+    std::array<lmap::ProbeBlip, 8> poolScratch;
+    std::vector<lmap::ProbeBlip> stockMatches;
+    lmap::ScanPassTiming stockScanTiming;
+    bool usedStockDupes = false;
     size_t probeOwn = 0;
     uint32_t probeUnreadable = 0;
     int probeRuns = 0;
     bool probeReading = false;
     bool loadDupeScanAttempted = false;
     bool scanFailed = false;
-    size_t mappedWithoutPosition = 0, mappedWithPosition = 0;
+    size_t mappedWithoutPosition = 0;
     uint64_t retryScanMs = 0;
     bool fullDupeScan = false;
     bool logResearchScan = false;
@@ -945,6 +950,14 @@ void scriptMain() {
     ULONGLONG mapCloseScanMs = 0;
     uint64_t seenMapCloses = 0;
     std::string probeFow;
+    lmap::PlayerTelemetry probePlayer;
+    size_t fowPoint = 0;
+    bool fowPending = false;
+    const auto abandonStockScan = [&] {
+        stockScanTiming.report("discarded", poolCursor);
+        stockScanTiming = {};
+        probeReading = false;
+    };
     TargetMarkerTracker targetMarker;
 
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
@@ -960,11 +973,21 @@ void scriptMain() {
         const uint64_t mapCloses = g_bridge.nativeMapCloses.load(std::memory_order_acquire);
         const bool mapClosed = mapCloses != seenMapCloses;
         const auto closeWork = lmap::workFor(lmap::GameEvent::MapClose);
+        const int pinMode = g_bridge.activePinMode.load(std::memory_order_acquire);
+        const bool useStockDupes = canReadBlips && !g_bridge.stockSprites.empty() && lmap::Config::usesStockBlipDupes(pinMode);
+        if (useStockDupes != usedStockDupes) {
+            usedStockDupes = useStockDupes;
+            if (useStockDupes) mapCloseScanMs = GetTickCount64();
+            else {
+                abandonStockScan();
+                retryScanMs = mapCloseScanMs = 0;
+            }
+        }
         if (mapClosed) {
             seenMapCloses = mapCloses;
             closePending = true;
             validatePins |= closeWork.validate;
-            if (canReadBlips && (closeWork.duplicates || blipProbeOn)) mapCloseScanMs = GetTickCount64() + 2000;
+            if (useStockDupes) mapCloseScanMs = GetTickCount64() + 2000;
         }
 
         // The focused overlay takes mouse messages. Keep polled keys and mouse buttons from the game too.
@@ -1025,7 +1048,7 @@ void scriptMain() {
             snapshotComplete = false;
             loadStockBlips.reset();
             loadDupeScanAttempted = false;
-            probeReading = false;
+            abandonStockScan();
             retryScanMs = mapCloseScanMs = 0;
             validatePins = true;
             validationCursor.reset();
@@ -1429,7 +1452,7 @@ void scriptMain() {
         }
 
         // Commit only after a subsequent generation check verifies the completed pass.
-        const bool commitSnapshot = snapshotPending && snapshotComplete && (!canReadBlips || loadDupeScanAttempted) &&
+        const bool commitSnapshot = snapshotPending && snapshotComplete && (!useStockDupes || loadDupeScanAttempted) &&
             !loadPending && !mapOpen &&
             playerReady && !tel.screenFadedOut && (!generationAvailable || checkedGeneration || !syncEnabled);
         if (commitSnapshot) {
@@ -1664,7 +1687,7 @@ void scriptMain() {
                     uint32_t unreadable = 0;
                     const auto result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
                         &budgetHeader, nullptr, lmap::kBlipPoolMaxCount, &read, &unreadable, &budgetCursor,
-                        128, &poolUsage, &ownedHandles);
+                        128, &poolUsage, &ownedHandles, &budget);
                     budgetUnreadable += unreadable;
                     if (result == lmap::PoolRead::Ok && budgetCursor < budgetHeader.count) continue;
 
@@ -1798,94 +1821,100 @@ void scriptMain() {
         }
         if (measure && (checkPins || pinWork || iconWork)) g_bridge.perf.elapsed(lmap::PerfLog::Queue, queueStart);
 
-        // Read position and sprite in the same validated pool pass.
-        const bool canScanNow = canReadBlips && tel.valid && !tel.screenFadedOut && !mapOpen;
+        // Opening the map pauses the cursor. Leaving Services or changing saves discards it.
+        const bool canScanNow = useStockDupes && lmap::canScanStockBlips(pinMode, mapOpen) &&
+                                tel.valid && !tel.screenFadedOut;
         const bool fullDue = snapshotPending && !loadPending && !validatePins && !loadDupeScanAttempted;
         if (canScanNow && blipProbeOn && initialScanMs == 0) initialScanMs = nowMs + 30000;
         const bool initialDue = blipProbeOn && !initialScanDone && initialScanMs && nowMs >= initialScanMs;
         const bool closeDue = mapCloseScanMs && nowMs >= mapCloseScanMs;
         const bool retryDue = retryScanMs && nowMs >= retryScanMs;
-        const bool scanWork = canScanNow && (fullDue || probeReading ||
-            (!snapshotPending && (initialDue || closeDue || retryDue)));
-        const auto scanStart = measure && scanWork ? lmap::qpcNow() : 0;
-        if (scanWork && !probeReading && budget.available()) {
+        const bool scanDue = fullDue || (!snapshotPending && (initialDue || closeDue || retryDue));
+        if (canScanNow && !probeReading && scanDue && budget.available()) {
             fullDupeScan = fullDue;
             logResearchScan = blipProbeOn && (initialDue || closeDue);
             initialScanDone |= logResearchScan && initialDue;
             if (closeDue) mapCloseScanMs = 0;
-            if (logResearchScan) ++probeRuns;
+            if (logResearchScan) {
+                ++probeRuns;
+                probePlayer = tel;
+                probeFow = canQueryFow ? "" : "# FOW native unavailable\n";
+            }
+            fowPending = logResearchScan && canQueryFow;
+            fowPoint = 0;
             poolCursor = 0;
             probeOwn = probeUnreadable = 0;
-            mappedWithoutPosition = mappedWithPosition = 0;
+            mappedWithoutPosition = 0;
             probeBlips.clear();
+            stockMatches.clear();
             probeHeader = {};
+            stockScanTiming = {};
             probeReading = true;
-            if (logResearchScan) {
-                std::ostringstream fow;
-                if (canQueryFow) logFowProbe(fow, tel);
-                else fow << "# FOW native unavailable\n";
-                probeFow = fow.str();
-            }
         }
-        if (scanWork && probeReading) {
-            while (probeReading && budget.available()) {
+        if (canScanNow && probeReading && budget.available() && fowPending) {
+            // Keep optional native sampling separate from the pool walk.
+            const auto line = sampleFowProbe(probePlayer, fowPoint++);
+            fowPending = !line.empty();
+            probeFow += line;
+        } else if (canScanNow && probeReading && budget.available()) {
+            const auto scanStart = measure ? lmap::qpcNow() : 0;
+            auto result = lmap::PoolRead::Ok;
+            while (budget.available()) {
                 size_t read = 0;
                 uint32_t unreadable = 0;
-                const auto result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
+                result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
                     &probeHeader, poolScratch.data(), poolScratch.size(), &read, &unreadable, &poolCursor,
-                    static_cast<uint32_t>(poolScratch.size()));
-                if (result != lmap::PoolRead::Ok) {
-                    if (!scanFailed) vh::log("Blip pool: %s, keeping duplicates and retrying", lmap::blipPoolError(result));
-                    scanFailed = true;
-                    retryScanMs = nowMs + 1000;
-                    probeReading = false;
-                    loadDupeScanAttempted |= fullDupeScan;
-                    break;
-                }
+                    static_cast<uint32_t>(poolScratch.size()), nullptr, &ownedHandles, &budget, &probeOwn,
+                    logResearchScan ? nullptr : &g_bridge.stockSprites);
+                if (result != lmap::PoolRead::Ok) break;
                 probeUnreadable += unreadable;
                 for (size_t i = 0; i < read; ++i) {
                     const auto& blip = poolScratch[i];
-                    if (ownedHandles.contains(blip.handle)) {
-                        ++probeOwn;
-                        continue;
-                    }
-                    const bool mapped = g_bridge.stockSprites.contains(blip.sprite);
-                    if (mapped) {
-                        if (blip.positionRead) ++mappedWithPosition;
+                    if (!logResearchScan || g_bridge.stockSprites.contains(blip.sprite)) {
+                        if (blip.positionRead) stockMatches.push_back(blip);
                         else ++mappedWithoutPosition;
                     }
-                    if (logResearchScan || mapped) probeBlips.push_back(blip);
+                    if (logResearchScan) probeBlips.push_back(blip);
                 }
-                if (poolCursor < probeHeader.count) continue;
-
+                if (poolCursor == probeHeader.count) break;
+            }
+            if (measure) {
+                const auto us = static_cast<uint64_t>((lmap::qpcNow() - scanStart) * 1000000 / lmap::qpcFrequency());
+                g_bridge.perf.record(lmap::PerfLog::Scan, us);
+                stockScanTiming.add(us);
+            }
+            if (result != lmap::PoolRead::Ok || (probeHeader.count != 0 && poolCursor == probeHeader.count)) {
                 probeReading = false;
                 loadDupeScanAttempted |= fullDupeScan;
                 // Entity-backed blips have no fixed position in this layout.
-                // Keep the old set if a scan failed or no mapped location could be decoded.
-                if (probeUnreadable || (mappedWithPosition == 0 && mappedWithoutPosition != 0)) {
-                    if (!scanFailed) vh::log("Blip pool: unreadable %u, mapped without fixed position %zu, keeping duplicates and retrying",
-                                             probeUnreadable, mappedWithoutPosition);
+                const bool complete = result == lmap::PoolRead::Ok && !probeUnreadable &&
+                                      (!stockMatches.empty() || mappedWithoutPosition == 0);
+                if (!complete) {
+                    if (!scanFailed) {
+                        if (result != lmap::PoolRead::Ok)
+                            vh::log("Blip pool: %s, keeping duplicates and retrying", lmap::blipPoolError(result));
+                        else
+                            vh::log("Blip pool: unreadable %u, mapped without fixed position %zu, keeping duplicates and retrying",
+                                    probeUnreadable, mappedWithoutPosition);
+                    }
                     scanFailed = true;
                     retryScanMs = nowMs + 1000;
                 } else {
-                    std::vector<lmap::ProbeBlip> matches;
-                    for (const auto& blip : probeBlips) {
-                        if (blip.positionRead && g_bridge.stockSprites.contains(blip.sprite)) matches.push_back(blip);
-                    }
                     if (scanFailed) vh::log("Blip pool: retry succeeded");
                     scanFailed = false;
                     retryScanMs = 0;
-                    if (fullDupeScan) loadStockBlips = std::move(matches);
-                    else g_bridge.pushStockBlips(gameLoad, std::move(matches));
+                    if (fullDupeScan) loadStockBlips = std::move(stockMatches);
+                    else g_bridge.pushStockBlips(gameLoad, std::move(stockMatches));
                 }
-                if (logResearchScan) {
+                if (logResearchScan && result == lmap::PoolRead::Ok) {
                     g_bridge.pushResearchBlips({probeRuns, probeHeader.count, probeOwn, probeUnreadable,
-                                                tel, std::move(probeFow), std::move(probeBlips)});
+                                                probePlayer, std::move(probeFow), std::move(probeBlips)});
                 }
+                stockScanTiming.report(complete ? "complete" : "retry", poolCursor);
+                stockScanTiming = {};
             }
         }
 
-        if (measure && scanWork) g_bridge.perf.elapsed(lmap::PerfLog::Scan, scanStart);
         waitForTick();
     }
 

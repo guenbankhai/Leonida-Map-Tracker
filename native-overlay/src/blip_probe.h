@@ -65,7 +65,11 @@ struct ProbeBlip {
     bool positionRead = false;
 };
 
-using GameBlipTypes = std::array<std::unordered_map<uint32_t, int>, Config::kPinModes>;
+inline constexpr bool canScanStockBlips(int pinMode, bool mapOpen) {
+    return Config::usesStockBlipDupes(pinMode) && !mapOpen;
+}
+
+using GameBlipTypes = std::unordered_map<uint32_t, int>;
 
 inline GameBlipTypes loadGameBlipTypes(std::istream& input, const Dataset& ds) {
     GameBlipTypes types;
@@ -78,7 +82,7 @@ inline GameBlipTypes loadGameBlipTypes(std::istream& input, const Dataset& ds) {
         const auto cat = ds.catIdToIndex.find(category);
         if (cat == ds.catIdToIndex.end()) continue;
         const int mode = ds.categories[cat->second].pinMode;
-        if (mode >= 0 && mode < Config::kPinModes) types[mode].emplace(sprite, category);
+        if (Config::usesStockBlipDupes(mode)) types.emplace(sprite, category);
     }
     return types;
 }

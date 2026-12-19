@@ -4,6 +4,7 @@
 #include <cstring>
 #include <unordered_set>
 #include "blip_probe.h"
+#include "perf_log.h"
 
 namespace lmap {
 
@@ -108,11 +109,12 @@ inline BlipSlotRead readBlipSlot(const BlipPoolHeader& pool, uint32_t handle, Re
 
 // Inspect the location's getter address to distinguish fixed coordinates from
 // entity-backed locations. Never call the getter or dereference an entity.
-inline bool readFixedBlipPosition(uintptr_t location, uintptr_t gameBase, ProbeBlip& blip, ReadableCache& cache) {
+inline bool readFixedBlipPosition(uintptr_t location, uintptr_t gameBase, ProbeBlip& blip,
+                                  ReadableCache& cache, ReadableCache& tableCache) {
     if (location == 0) return false;
     uintptr_t table = 0, getter = 0;
     if (!readBlipValue(location, table, cache) || table == 0 ||
-        !readBlipValue(table + kBlipLocationGetterOff, getter, cache)) return false;
+        !readBlipValue(table + kBlipLocationGetterOff, getter, tableCache)) return false;
     if (getter != gameBase + kBlipFixedCoordsGetterRva) return true;
     std::array<float, 3> xyz{};
     if (!readBlipValue(location + kBlipLocationCoordsOff, xyz, cache) ||
@@ -135,7 +137,9 @@ struct BlipPoolUsage {
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,
                       size_t* count, uint32_t* unreadable, uint32_t* cursor = nullptr,
                       uint32_t slots = kBlipPoolMaxCount, BlipPoolUsage* usage = nullptr,
-                      const std::unordered_set<uint32_t>* owned = nullptr) {
+                      const std::unordered_set<uint32_t>* owned = nullptr, const TickBudget* budget = nullptr,
+                      size_t* omittedOwned = nullptr,
+                      const std::unordered_set<uint32_t>* stockSprites = nullptr) {
     *count = 0;
     *unreadable = 0;
     __try {
@@ -147,18 +151,19 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
             header->count != current.count || header->flags != current.flags || header->mask != current.mask))
             return PoolRead::Layout;
         *header = current;
+        ReadableCache recordsCache, spriteCache, locationCache, tableCache;
         if (!blipMemoryReadable(static_cast<uintptr_t>(header->flags), header->count * sizeof(uint32_t), cache)) {
             return PoolRead::Layout;
         }
         const auto* flags = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(header->flags));
         uint32_t i = cursor ? *cursor : 0;
         const auto end = std::min(header->count, i + slots);
-        for (; i < end && *count < cap; ++i) {
+        for (; i < end && *count < cap && (!budget || budget->available()); ++i) {
             const uint32_t slotFlags = flags[i];
             if (!blipSlotUsed(slotFlags, header->mask)) continue;
             if (usage) ++usage->used;
             const uintptr_t blip = static_cast<uintptr_t>(header->entries) + static_cast<uintptr_t>(i) * header->stride;
-            if (!blipMemoryReadable(blip, header->stride, cache)) {
+            if (!blipMemoryReadable(blip, header->stride, recordsCache)) {
                 ++*unreadable;
                 continue;
             }
@@ -169,23 +174,31 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
                                      bytes[kBlipPublishedOff])) {
                 continue;
             }
+            const bool isOwned = owned && owned->contains(handle);
             if (usage) {
-                if (owned && owned->contains(handle)) ++usage->owned;
+                if (isOwned) ++usage->owned;
                 else ++usage->nonModLive;
             }
             if (!out) {
                 ++*count;  // The overlay's pause-map probe only counts alive slots.
                 continue;
             }
+            if (isOwned) {
+                if (omittedOwned) ++*omittedOwned;
+                continue;
+            }
             ProbeBlip b{};
             b.handle = handle;
+            uintptr_t sprite = 0;
+            std::memcpy(&sprite, bytes + kBlipSpriteOff, sizeof(sprite));
+            const bool spriteRead = sprite == 0 || readBlipValue(sprite + 0x08u, b.sprite, spriteCache);
+            if (spriteRead && stockSprites && !stockSprites->contains(b.sprite)) continue;
             std::memcpy(&b.style, bytes + kBlipStyleOff, sizeof(b.style));
             std::memcpy(&b.category, bytes + kBlipCategoryOff, sizeof(b.category));
-            uintptr_t sprite = 0, location = 0;
-            std::memcpy(&sprite, bytes + kBlipSpriteOff, sizeof(sprite));
+            uintptr_t location = 0;
             std::memcpy(&location, bytes + kBlipLocationOff, sizeof(location));
-            const bool spriteRead = sprite == 0 || readBlipValue(sprite + 0x08u, b.sprite, cache);
-            const bool positionReadable = readFixedBlipPosition(location, poolGlobal - kBlipPoolRva, b, cache);
+            const bool positionReadable = spriteRead &&
+                readFixedBlipPosition(location, poolGlobal - kBlipPoolRva, b, locationCache, tableCache);
             if (flags[i] != slotFlags ||
                 *reinterpret_cast<const volatile uint32_t*>(blip + kBlipHandleOff) != handle) continue;
             if (!spriteRead || !positionReadable) {

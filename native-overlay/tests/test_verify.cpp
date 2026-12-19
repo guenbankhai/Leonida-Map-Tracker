@@ -41,6 +41,7 @@
 #include "../src/tile_manager.h"
 #include "../src/teleport_plan.h"
 #include "../src/ui_renderer.h"
+#include "../src/popup_text.h"
 #include "../src/vicehook_dyn.h"
 
 #define CHECK(expr) do { \
@@ -811,6 +812,85 @@ int main(int argc, char** argv) {
         usage = {};
         CHECK(readBlipPool(global, &header, nullptr, 1, &count, &unreadable, nullptr, 1, &usage, &ours) == PoolRead::Ok);
         CHECK(usage.used == 1 && usage.owned == 0 && usage.nonModLive == 0);
+        size_t omitted = 0;
+        store(entry, kBlipPublishedOff, uint8_t{1});
+        CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable, nullptr, 1, nullptr,
+                           &ours, nullptr, &omitted) == PoolRead::Ok);
+        CHECK(count == 0 && unreadable == 0 && omitted == 1);
+
+        // Unused slots also consume the deadline. A fake 0.2 ms slot cost and
+        // a 0.5 ms budget allow three slots, for at most one slot of overrun.
+        constexpr uint32_t slots = 19;
+        std::vector<uint32_t> slotFlags(slots, 0);
+        store(pool, 0x0C, slots);
+        store(pool, 0x28, reinterpret_cast<uintptr_t>(slotFlags.data()));
+        static int64_t clockUs;
+        const auto clock = []() -> int64_t {
+            const auto now = clockUs;
+            clockUs += 200;
+            return now;
+        };
+        uint32_t cursor = 0;
+        for (unsigned tick = 0; cursor < slots; ++tick) {
+            CHECK(tick < 7);
+            clockUs = 1;
+            const TickBudget budget(clock, 500);
+            const uint32_t before = cursor;
+            CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable, &cursor, slots, nullptr,
+                               nullptr, &budget) == PoolRead::Ok);
+            const auto processed = cursor - before;
+            CHECK(processed == std::min(3u, slots - before) && processed * 200 <= 500 + 200);
+        }
+        // Calibrate the expected number of budgeted ticks with the observed
+        // pool size and a mix of owned, mapped, unmapped and unused slots.
+        constexpr uint32_t observedSlots = 3300, ownSlots = 874, liveStock = 132;
+        entry.resize(observedSlots * kBlipStride);
+        slotFlags.resize(observedSlots);
+        store(pool, 0x00, reinterpret_cast<uintptr_t>(entry.data()));
+        store(pool, 0x0C, observedSlots);
+        store(pool, 0x28, reinterpret_cast<uintptr_t>(slotFlags.data()));
+        vtable[5] = global - kBlipPoolRva + kBlipFixedCoordsGetterRva;
+        constexpr uint32_t mappedSprite = 0x48B01986u;
+        std::array<uint32_t, 3> spriteData{0, 0, mappedSprite};
+        std::unordered_set<uint32_t> owns, mapped{mappedSprite};
+        for (uint32_t i = 0; i < ownSlots + liveStock; ++i) {
+            const size_t offset = i * kBlipStride;
+            const uint32_t handle = (i << 8u) | 1u;
+            slotFlags[i] = 0x01000001u;
+            store(entry, offset + kBlipHandleOff, handle);
+            store(entry, offset + kBlipPublishedOff, uint8_t{1});
+            store(entry, offset + kBlipLocationOff, reinterpret_cast<uintptr_t>(&location));
+            if (i < ownSlots) owns.insert(handle);
+            else if (i % 2 == 0) store(entry, offset + kBlipSpriteOff, reinterpret_cast<uintptr_t>(spriteData.data()));
+        }
+        cursor = 0;
+        ScanPassTiming timing;
+        omitted = 0;
+        size_t matches = 0;
+        std::array<ProbeBlip, 8> scratch;
+        while (cursor < observedSlots) {
+            const auto start = qpcNow();
+            const TickBudget budget;
+            while (cursor < observedSlots && budget.available()) {
+                CHECK(readBlipPool(global, &header, scratch.data(), scratch.size(), &count, &unreadable, &cursor,
+                                   static_cast<uint32_t>(scratch.size()), nullptr, &owns, &budget, &omitted,
+                                   &mapped) == PoolRead::Ok);
+                CHECK(unreadable == 0);
+                matches += count;
+            }
+            timing.add(static_cast<uint64_t>((qpcNow() - start) * 1000000 / qpcFrequency()));
+        }
+        CHECK(omitted == ownSlots && matches == liveStock / 2);
+        std::printf("[INFO] Synthetic stock scan: %u slots, %.3f ms, %u ticks, max %.3f ms/tick\n",
+                    observedSlots, timing.totalUs / 1000.0, timing.ticks, timing.maxUs / 1000.0);
+        CHECK(canScanStockBlips(Config::kServicesPinMode, false));
+        CHECK(!canScanStockBlips(Config::kServicesPinMode, true));
+        for (const int mode : {-1, 1, 2}) {
+            CHECK(!canScanStockBlips(mode, false) && !canScanStockBlips(mode, true));
+        }
+        CHECK(plainPopupDescription(L"**Security:** [High](https://example.test/a(b))\n<HTTPS://example.test/>") ==
+              L"Security: High\n");
+        CHECK(plainPopupDescription(L"Already plain [text].") == L"Already plain [text].");
         std::printf("[PASS] Blip pool: fixed coordinates, unsupported getter and unreadable location\n");
     }
 
@@ -1043,30 +1123,42 @@ int main(int argc, char** argv) {
 
         std::ifstream reviewedTypes(assetsDir / "data" / "game_blip_types.txt");
         const auto stockTypes = lmap::loadGameBlipTypes(reviewedTypes, mg);
-        CHECK(stockTypes[0].at(0x66DB6F9Du) == 29041);
-        CHECK(stockTypes[0].at(0x6A226E4Eu) == 29033 && stockTypes[0].at(0x5EB74940u) == 29055);
-        CHECK(!stockTypes[0].contains(0x682549AAu));
-        CHECK(!stockTypes[1].contains(0x9386A142u) && !stockTypes[2].contains(0x7FEC961Bu));
+        CHECK(stockTypes.at(0x66DB6F9Du) == 29041);
+        CHECK(stockTypes.at(0x6A226E4Eu) == 29033 && stockTypes.at(0x5EB74940u) == 29055);
+        CHECK(stockTypes.at(0x40523E2Eu) == 29029);
+        std::unordered_set<int64_t> sprayPins;
+        for (const auto& xy : {std::pair{-2962.3f, -3442.2f}, std::pair{-6427.5f, -6280.6f},
+                               std::pair{-2484.5f, -6042.4f}}) {
+            const lmap::ProbeBlip spray{1, 0, 0, 0x40523E2Eu, xy.first, xy.second};
+            const auto* duplicate = lmap::gameBlipDuplicate(mg, spray, stockTypes);
+            CHECK(duplicate && duplicate->catId == 29029);
+            sprayPins.insert(duplicate->id);
+        }
+        CHECK(sprayPins.size() == 3);
+        CHECK(!stockTypes.contains(0x682549AAu));
+        CHECK(!stockTypes.contains(0x9386A142u) && !stockTypes.contains(0x7FEC961Bu));
         std::istringstream proposals("# Synthetic mappings for all modes\nA0 29041\nA1 29114\nA2 29019\nA3 -1\n");
         const auto proposedTypes = lmap::loadGameBlipTypes(proposals, mg);
+        CHECK(proposedTypes.size() == 1 && proposedTypes.at(0xA0u) == 29041);
         const std::array proposedCategories{29041, 29114, 29019};
         for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
-            const uint32_t sprite = 0xA0u + mode;
             const int category = proposedCategories[mode];
-            CHECK(proposedTypes[mode].size() == 1 && proposedTypes[mode].at(sprite) == category);
             const auto marker = std::find_if(mg.markers.begin(), mg.markers.end(),
                 [&](const auto& entry) { return entry.catId == category; });
             CHECK(marker != mg.markers.end());
-            const lmap::ProbeBlip stock{1, 0, 0, sprite, static_cast<float>(marker->wx), static_cast<float>(marker->wy)};
-            const auto* duplicate = lmap::gameBlipDuplicate(mg, stock, proposedTypes[mode]);
-            CHECK(duplicate && duplicate->id == marker->id);
-            CHECK(!lmap::gameBlipDuplicate(mg, stock, proposedTypes[(mode + 1) % lmap::Config::kPinModes]));
-            const std::unordered_set<int64_t> dupes{duplicate->id};
+            const lmap::ProbeBlip stock{1, 0, 0, 0xA0u + static_cast<uint32_t>(mode),
+                                       static_cast<float>(marker->wx), static_cast<float>(marker->wy)};
+            const auto* duplicate = lmap::gameBlipDuplicate(mg, stock, proposedTypes);
+            const bool services = mode == lmap::Config::kServicesPinMode;
+            if (services) CHECK(duplicate && duplicate->id == marker->id);
+            else CHECK(!duplicate);
+            const std::unordered_set<int64_t> dupes{marker->id};
             lmap::MapDataStore::PinExclusions exclusions;
             st.data.nearestUncollected(marker->wx, marker->wy, 25.0, 100, inMode, true, mode, &dupes, 0.0, 0.0,
                                            &exclusions);
-            CHECK(exclusions.dupes == 1);
-            CHECK(std::none_of(inMode.begin(), inMode.end(), [&](const auto& pin) { return pin.markerId == marker->id; }));
+            CHECK(exclusions.dupes == (services ? 1 : 0));
+            CHECK(std::none_of(inMode.begin(), inMode.end(), [&](const auto& pin) { return pin.markerId == marker->id; })
+                  == services);
         }
 
         // A group of two modes: its switch moves only the categories of the shown mode, and is kept
@@ -2359,11 +2451,11 @@ int main(int argc, char** argv) {
     {
         using namespace lmap;
         constexpr auto load = workFor(GameEvent::Load);
-        CHECK(load.pins && load.validate && load.sync && load.waypoint && load.duplicates);
+        CHECK(load.pins && load.validate && load.sync && load.waypoint);
         constexpr auto close = workFor(GameEvent::MapClose);
-        CHECK(close.pins && close.validate && close.sync && close.waypoint && close.duplicates);
+        CHECK(close.pins && close.validate && close.sync && close.waypoint);
         constexpr auto key = workFor(GameEvent::PauseKey);
-        CHECK(!key.pins && !key.validate && key.sync && !key.waypoint && !key.duplicates);
+        CHECK(!key.pins && !key.validate && key.sync && !key.waypoint);
         CHECK(workFor(GameEvent::Settings).pins && !workFor(GameEvent::Settings, true).pins);
         CHECK(workFor(GameEvent::Collected).pins && !workFor(GameEvent::Collected).sync);
         CHECK(workFor(GameEvent::Duplicates).pins && !workFor(GameEvent::Duplicates).sync);
