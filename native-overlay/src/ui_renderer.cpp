@@ -179,8 +179,8 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
 void UiRenderer::projectGamePins(OverlayAppState& st) {
     st.visiblePins.clear();
     constexpr float hitRadius = 20.0f;
-    // Safe margin so icons don't overlap the game's very top/bottom edge HUD bars unnecessarily
-    const float margin = 24.0f;
+    // Retain candidates just beyond the view while the fallback hover can still reach them.
+    constexpr float margin = kFallbackHoverRadius + kFallbackHoverRelease;
     if (st.visiblePins.capacity() < 512) st.visiblePins.reserve(512);
 
     // Candidate markers come from the dataset's world grid: only markers
@@ -523,11 +523,10 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
     const Marker* marker = nullptr;
     const Category* category = nullptr;
     if (!preview) {
-        if (!ref.valid() || std::none_of(st.visiblePins.begin(), st.visiblePins.end(),
-                                        [&](const ProjectedPin& pin) { return pin.ref == ref; })) return;
         marker = st.data.getMarker(ref);
+        if (!marker || !st.liveGamePinIds.contains(marker->id)) return;
         category = st.data.getCategory(ref);
-        if (!marker || !category) return;
+        if (!category) return;
     }
     const auto& ds = st.data.mapgenie;
     const auto* region = marker ? ds.nearestRegion(marker->tx, marker->ty) : nullptr;

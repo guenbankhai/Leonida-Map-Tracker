@@ -1,6 +1,8 @@
 #pragma once
 #include <windows.h>
 #include <functional>
+#include <optional>
+#include <unordered_map>
 #include <span>
 #include "app_state.h"
 
@@ -51,7 +53,12 @@ bool windowsCursorUsableNow();
 // cannot be followed, and the game's is off the centre, where a controller leaves it.
 bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float viewW, float viewH, float& x, float& y);
 
-MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy);
+MarkerRef pickProjectedPin(std::span<const ProjectedPin> pins, float sx, float sy,
+                           float minRadius = 0.0f, MarkerRef previous = {});
+MarkerRef resolveFocusedPin(uint32_t handle, const std::unordered_map<uint32_t, MarkerRef>& pins);
+// An engaged result can be an empty marker when the game focuses empty map or another blip.
+MarkerRef pickMapHover(std::optional<MarkerRef> gameFocus, std::span<const ProjectedPin> pins,
+                       bool overMap, float sx, float sy, MarkerRef previous);
 
 class InputController {
 public:
@@ -61,9 +68,9 @@ public:
         m_onToggleMenu = std::move(onToggleMenu);
     }
 
-    // Per-frame update: tracks OS cursor hover over native map & keyboard hotkeys
+    // Per-frame update: selects the map hover before processing its hotkeys.
     void updateFrame(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel,
-                     HWND gameHwnd, float dpi, double dt);
+                     HWND gameHwnd, float dpi, double dt, std::optional<MarkerRef> gameFocus);
 
     // Win32 handlers (active while Control Menu is open)
     void onMouseMove(OverlayAppState& st, float x, float y);

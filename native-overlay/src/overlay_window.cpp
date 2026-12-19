@@ -665,7 +665,10 @@ void OverlayWindow::threadMain() {
     HANDLE shortWait = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     long drawn = 0, leftAsIs = 0;
     int drawLogs = 0;
-    uint64_t liveMapGenieVersion = 0, publishedConfig = 0;
+    uint64_t livePinVersion = 0, publishedConfig = 0;
+    std::unordered_map<int64_t, uint32_t> livePinHandles;
+    std::unordered_map<uint32_t, MarkerRef> markersByHandle;
+    bool hoverModeLogged = false;
     NativeMapSnapshot projectedMap;
     int projectedWidth = 0, projectedHeight = 0;
     float projectedDpi = 0;
@@ -1104,9 +1107,34 @@ void OverlayWindow::threadMain() {
                                                     std::memory_order_relaxed);
             }
             m_bridge->bindingKey.store(m_state.hotkeysSuppressed(), std::memory_order_release);
-            const bool pinsChanged = mapOpen && m_bridge->takeLiveMapGenieIds(liveMapGenieVersion, m_state.liveGamePinIds);
+            const bool pinsChanged = mapOpen && m_bridge->takeLivePinHandles(livePinVersion, livePinHandles);
+            if (pinsChanged) {
+                auto& liveIds = m_state.liveGamePinIds;
+                liveIds.clear();
+                markersByHandle.clear();
+                liveIds.reserve(livePinHandles.size());
+                markersByHandle.reserve(livePinHandles.size());
+                const auto& markers = m_state.data.mapgenie.markers;
+                for (int i = 0; i < static_cast<int>(markers.size()); ++i) {
+                    const auto pin = livePinHandles.find(markers[i].id);
+                    if (pin == livePinHandles.end()) continue;
+                    liveIds.insert(pin->first);
+                    markersByHandle.emplace(pin->second, MarkerRef{i});
+                }
+            }
+            std::optional<MarkerRef> gameFocus;
             const auto& map = m_state.nativeMap;
             if (mapOpen && m_state.cfg.overlayEnabled) {
+                const char* reason = nullptr;
+                const auto handle = m_mapCam.focusedBlip(m_bridge->gameVersion, reason);
+                if (handle) gameFocus = resolveFocusedPin(*handle, markersByHandle);
+                if (!hoverModeLogged) {
+                    hoverModeLogged = true;
+                    if (handle) vh::log("Pins: hover from game focus");
+                    else vh::log("Pins: hover fallback (%s)", reason);
+                }
+            }
+            if (mapOpen && m_state.cfg.overlayEnabled && !gameFocus) {
                 if (pinsChanged || !projectedMap.active || !projectedMap.fullComposite.equals(map.fullComposite) ||
                     projectedMap.vpW != map.vpW || projectedMap.vpH != map.vpH || projectedMap.zPlane != map.zPlane ||
                     projectedWidth != m_width || projectedHeight != m_height || projectedDpi != m_dpi ||
@@ -1125,8 +1153,8 @@ void OverlayWindow::threadMain() {
                 projectedMap.active = false;
                 m_state.visiblePins.clear();
             }
-            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
-            if (focusProbe) focusProbe->tick(nowSec, m_state, *m_bridge);
+            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt, gameFocus);
+            if (focusProbe) focusProbe->tick(nowSec, m_state, *m_bridge, livePinHandles);
         }
 
         if (pictureBeforeInput != overlayHasPicture(m_state, m_screenFaded)) syncToGameWindow();

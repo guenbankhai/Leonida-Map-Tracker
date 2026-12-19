@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 namespace lmap {
 
@@ -229,6 +230,9 @@ public:
 
     // Poll with tear-free read + latency-compensated interpolation
     bool pollSynced(double nowSec, int syncDelayMs, NativeMapSnapshot& out);
+
+    // Fresh handle from the map manager of the last poll. Zero means no live focused blip.
+    std::optional<uint32_t> focusedBlip(uint32_t gameVersion, const char*& unavailableReason) const;
 
     double gameFrameSec() const { return m_syncBuf.estGameFrameSec(); }
     int gameFrameSamples() const { return m_syncBuf.frameSamples(); }

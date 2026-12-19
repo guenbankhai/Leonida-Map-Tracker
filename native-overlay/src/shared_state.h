@@ -293,36 +293,22 @@ struct SharedBridge {
     }
 
     // Acknowledged pause-map pins, including those still on the open map after a filter change.
-    std::unordered_set<int64_t> liveMapGenieIds;
-    uint64_t liveMapGenieVersion = 0;
+    std::unordered_map<int64_t, uint32_t> livePinHandles;
+    uint64_t livePinVersion = 0;
 
-    // Populated only when the focus probe is enabled on the supported build.
-    std::unordered_map<int64_t, uint32_t> focusPinHandles;
-
-    void changeLiveMapGenieIds(const std::vector<int64_t>& added, const std::vector<int64_t>& removed,
-                             const std::vector<std::pair<int64_t, uint32_t>>* focusAdded = nullptr) {
+    void changeLivePins(const std::vector<std::pair<int64_t, uint32_t>>& added,
+                        const std::vector<int64_t>& removed) {
         std::lock_guard lock(gamePinsMtx);
-        for (const auto id : removed) liveMapGenieIds.erase(id);
-        for (const auto id : added) liveMapGenieIds.insert(id);
-        if (focusAdded) {
-            for (const auto id : removed) focusPinHandles.erase(id);
-            for (const auto& [id, handle] : *focusAdded) focusPinHandles[id] = handle;
-        }
-        ++liveMapGenieVersion;
+        for (const auto id : removed) livePinHandles.erase(id);
+        for (const auto& [id, handle] : added) livePinHandles[id] = handle;
+        ++livePinVersion;
     }
 
-    void takeFocusPinHandles(uint64_t& seen, std::unordered_map<int64_t, uint32_t>& out) {
+    bool takeLivePinHandles(uint64_t& seen, std::unordered_map<int64_t, uint32_t>& out) {
         std::lock_guard lock(gamePinsMtx);
-        if (seen == liveMapGenieVersion) return;
-        out = focusPinHandles;
-        seen = liveMapGenieVersion;
-    }
-
-    bool takeLiveMapGenieIds(uint64_t& seen, std::unordered_set<int64_t>& out) {
-        std::lock_guard<std::mutex> lk(gamePinsMtx);
-        if (seen == liveMapGenieVersion) return false;
-        seen = liveMapGenieVersion;
-        out = liveMapGenieIds;
+        if (seen == livePinVersion) return false;
+        out = livePinHandles;
+        seen = livePinVersion;
         return true;
     }
 

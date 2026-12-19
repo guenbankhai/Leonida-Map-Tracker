@@ -54,6 +54,57 @@ inline PoolRead captureBlipPoolHeader(uintptr_t poolGlobal, BlipPoolHeader* head
     return PoolRead::Ok;
 }
 
+inline PoolRead readBlipPoolHeader(uintptr_t global, BlipPoolHeader& header, ReadableCache& cache) {
+    __try {
+        return captureBlipPoolHeader(global, &header, cache);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return PoolRead::Fault;
+    }
+}
+
+template <typename T>
+bool readBlipValue(uintptr_t address, T& value, ReadableCache& cache) {
+    if (!blipMemoryReadable(address, sizeof(T), cache)) return false;
+    __try {
+        std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(T));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+enum class BlipSlotRead { Live, Inactive, Unavailable };
+
+inline BlipSlotRead readBlipSlot(const BlipPoolHeader& pool, uint32_t handle, ReadableCache& flagsCache,
+                                 ReadableCache& recordsCache, uint8_t* snapshot = nullptr) {
+    const uint32_t slot = handle >> 8u;
+    if (!handle || slot >= pool.count) return BlipSlotRead::Inactive;
+    const uintptr_t flagsAddress = pool.flags + slot * sizeof(uint32_t);
+    const uintptr_t record = pool.entries + slot * pool.stride;
+    uint32_t flags = 0;
+    if (!readBlipValue(flagsAddress, flags, flagsCache)) return BlipSlotRead::Unavailable;
+    if (!blipSlotUsed(flags, pool.mask)) return BlipSlotRead::Inactive;
+    if (!blipMemoryReadable(record, pool.stride, recordsCache)) return BlipSlotRead::Unavailable;
+    __try {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(record);
+        if (snapshot) {
+            std::memcpy(snapshot, bytes, pool.stride);
+            bytes = snapshot;
+        }
+        uint32_t actual;
+        std::memcpy(&actual, bytes + kBlipHandleOff, sizeof(actual));
+        if (actual != handle ||
+            !blipSlotAlive(slot, flags, pool.mask, actual, bytes[kBlipRemovedOff], bytes[kBlipPublishedOff])) {
+            return BlipSlotRead::Inactive;
+        }
+        const bool stable = *reinterpret_cast<const volatile uint32_t*>(flagsAddress) == flags &&
+                            *reinterpret_cast<const volatile uint32_t*>(record + kBlipHandleOff) == handle;
+        return stable ? BlipSlotRead::Live : BlipSlotRead::Inactive;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return BlipSlotRead::Unavailable;
+    }
+}
+
 // Read-only walk of the game's blip pool (kBlipPoolRva). No C++ object to unwind in here:
 // a fault ends the walk under SEH instead of the game.
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,

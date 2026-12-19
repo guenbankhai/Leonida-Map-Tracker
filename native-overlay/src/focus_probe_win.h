@@ -9,60 +9,10 @@
 
 namespace lmap {
 
-namespace focus_probe {
-
-inline PoolRead readHeader(uintptr_t global, BlipPoolHeader& header, ReadableCache& cache) {
-    __try {
-        return captureBlipPoolHeader(global, &header, cache);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return PoolRead::Fault;
-    }
-}
-
-template <typename T>
-bool readValue(uintptr_t address, T& value, ReadableCache& cache) {
-    if (!blipMemoryReadable(address, sizeof(T), cache)) return false;
-    __try {
-        std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(T));
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-inline bool readSlot(const BlipPoolHeader& pool, uint32_t handle, ReadableCache& flagsCache,
-                     ReadableCache& recordsCache, uint8_t* snapshot = nullptr) {
-    const uint32_t slot = handle >> 8u;
-    if (!handle || slot >= pool.count) return false;
-    const uintptr_t flagsAddress = pool.flags + slot * sizeof(uint32_t);
-    const uintptr_t record = pool.entries + slot * pool.stride;
-    uint32_t flags = 0;
-    if (!readValue(flagsAddress, flags, flagsCache) || !blipSlotUsed(flags, pool.mask) ||
-        !blipMemoryReadable(record, pool.stride, recordsCache)) return false;
-    __try {
-        const auto* bytes = reinterpret_cast<const uint8_t*>(record);
-        if (snapshot) {
-            std::memcpy(snapshot, bytes, pool.stride);
-            bytes = snapshot;
-        }
-        uint32_t actual;
-        std::memcpy(&actual, bytes + kBlipHandleOff, sizeof(actual));
-        if (actual != handle ||
-            !blipSlotAlive(slot, flags, pool.mask, actual, bytes[kBlipRemovedOff], bytes[kBlipPublishedOff])) {
-            return false;
-        }
-        return *reinterpret_cast<const volatile uint32_t*>(flagsAddress) == flags &&
-               *reinterpret_cast<const volatile uint32_t*>(record + kBlipHandleOff) == handle;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-}  // namespace focus_probe
-
 class FocusProbe {
 public:
-    void tick(double now, const OverlayAppState& state, SharedBridge& bridge) {
+    void tick(double now, const OverlayAppState& state, const SharedBridge& bridge,
+              const std::unordered_map<int64_t, uint32_t>& pins) {
         if (m_done) return;
         if (m_open) m_openSeconds += now - m_lastTick;
         m_lastTick = now;
@@ -92,15 +42,14 @@ public:
                      "# Candidate raw/validated handle/MapGenie id; - means unavailable or no match\n"
                      "# D: sample, byte offset, handle/MapGenie id:old>new; only 1 or 2 changed records\n";
         }
-        sample(state, bridge);
+        sample(state, bridge, pins);
         m_out.flush();
         m_done = !m_out;
     }
 
 private:
-    void sample(const OverlayAppState& state, SharedBridge& bridge) {
-        using namespace focus_probe;
-        bridge.takeFocusPinHandles(m_pinsVersion, m_pins);
+    void sample(const OverlayAppState& state, const SharedBridge& bridge,
+                const std::unordered_map<int64_t, uint32_t>& pins) {
         const auto base = reinterpret_cast<uintptr_t>(bridge.gameBase);
         const auto* hover = state.data.getMarker(state.hoveredMarker);
         const auto& map = state.nativeMap;
@@ -112,7 +61,7 @@ private:
 
         BlipPoolHeader pool{};
         ReadableCache globals, flags, records;
-        const auto result = readHeader(base + kBlipPoolRva, pool, globals);
+        const auto result = readBlipPoolHeader(base + kBlipPoolRva, pool, globals);
         if (result != PoolRead::Ok) {
             m_out << " pool=" << blipPoolError(result) << '\n';
             m_previous.clear();
@@ -120,26 +69,28 @@ private:
         }
 
         m_current.clear();
-        m_current.reserve(m_pins.size());
-        for (const auto& [id, handle] : m_pins) {
+        m_current.reserve(pins.size());
+        for (const auto& [id, handle] : pins) {
             auto& record = m_current.emplace_back();
             record.handle = handle;
             record.mapGenieId = id;
-            if (!readSlot(pool, handle, flags, records, record.bytes.data())) m_current.pop_back();
+            if (readBlipSlot(pool, handle, flags, records, record.bytes.data()) != BlipSlotRead::Live) {
+                m_current.pop_back();
+            }
         }
         std::sort(m_current.begin(), m_current.end(), [](const auto& a, const auto& b) { return a.handle < b.handle; });
         const size_t matched = diffFocusRecords(m_previous, m_current, m_offsets);
-        m_out << " pins=" << m_current.size() << '/' << m_pins.size() << " compared=" << matched;
+        m_out << " pins=" << m_current.size() << '/' << pins.size() << " compared=" << matched;
 
         const auto candidate = [&](const char* name, uintptr_t address) {
             m_out << ' ' << name << '=';
             uint32_t raw = 0;
-            if (!readValue(address, raw, globals)) {
+            if (!readBlipValue(address, raw, globals)) {
                 m_out << "-/-/-";
                 return;
             }
             m_out << "0x" << std::hex << raw << std::dec << '/';
-            if (!readSlot(pool, raw, flags, records)) {
+            if (readBlipSlot(pool, raw, flags, records) != BlipSlotRead::Live) {
                 m_out << "-/-";
                 return;
             }
@@ -153,16 +104,16 @@ private:
         // Build 1.0.2.1, traced from the cursor result at 0x232302A into 0x23247C0.
         // The latter stores the handle at controller +0x68/+0x7C and publishes these two mirrors.
         uintptr_t mapManager = 0, blipManager = 0;
-        readValue(base + 0x74FC260u, mapManager, globals);
-        readValue(base + 0x999ABD0u, blipManager, globals);
+        readBlipValue(base + 0x74FC260u, mapManager, globals);
+        readBlipValue(base + 0x999ABD0u, blipManager, globals);
         candidate("mapMgr+4BC", mapManager + 0x4BCu); // 0x23248FB -> 0x22DDFD0
         candidate("blipMgr+650", blipManager + 0x650u); // 0x23248D6; also written by 0x2324CD2
 
         // VISE map_ctx_* and the selected-location natives. These are context keys.
         uint32_t count = 0;
         uintptr_t keys = 0;
-        const bool countReadable = readValue(base + 0x98F8054u, count, globals);
-        readValue(base + 0x98F8058u, keys, globals);
+        const bool countReadable = readBlipValue(base + 0x98F8054u, count, globals);
+        readBlipValue(base + 0x98F8058u, keys, globals);
         m_out << " contextDepth=";
         if (countReadable) m_out << count;
         else m_out << '-';
@@ -170,14 +121,14 @@ private:
         candidate("inspectedContext", base + 0x98F808Cu);
         uint8_t inspecting = 0;
         m_out << " inspecting=";
-        if (readValue(base + 0x98F8089u, inspecting, globals)) m_out << static_cast<unsigned>(inspecting);
+        if (readBlipValue(base + 0x98F8089u, inspecting, globals)) m_out << static_cast<unsigned>(inspecting);
         else m_out << '-';
         candidate("contextNew", base + 0x9E2549Cu);
         candidate("contextOld", base + 0x9E254A0u);
 
         // Drop the diff baseline if the pool was replaced during the sample.
         BlipPoolHeader after{};
-        if (readHeader(base + kBlipPoolRva, after, globals) != PoolRead::Ok ||
+        if (readBlipPoolHeader(base + kBlipPoolRva, after, globals) != PoolRead::Ok ||
             pool.entries != after.entries || pool.flags != after.flags || pool.count != after.count ||
             pool.mask != after.mask) {
             m_out << " pool=changed\n";
@@ -202,10 +153,8 @@ private:
     }
 
     std::ofstream m_out;
-    std::unordered_map<int64_t, uint32_t> m_pins;
     std::vector<FocusRecord> m_previous, m_current;
     std::vector<FocusOffsetDiff> m_offsets;
-    uint64_t m_pinsVersion = 0;
     unsigned m_samples = 0, m_opening = 0;
     double m_lastTick = 0.0, m_openSeconds = 0.0, m_nextSample = 0.0;
     bool m_open = false, m_done = false;

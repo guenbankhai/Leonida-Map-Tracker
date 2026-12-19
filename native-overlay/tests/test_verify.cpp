@@ -441,7 +441,35 @@ int main(int argc, char** argv) {
         CHECK(lmap::pickProjectedPin(pins, 111.0f, 200.0f) == ref);
         CHECK(lmap::pickProjectedPin(pins, 112.0f, 200.0f) == ref);
         CHECK(!lmap::pickProjectedPin(pins, 113.0f, 200.0f).valid());
+    }
 
+    {
+        const lmap::MarkerRef a{10}, b{11};
+        const std::unordered_map<uint32_t, lmap::MarkerRef> handles{{0x10701u, a}, {0x10601u, b}};
+        CHECK(lmap::resolveFocusedPin(0x10701u, handles) == a);
+        CHECK(!lmap::resolveFocusedPin(0, handles).valid());
+        CHECK(!lmap::resolveFocusedPin(0x10702u, handles).valid());  // same slot, different handle
+        CHECK(!lmap::resolveFocusedPin(0x7801u, handles).valid());
+
+        const lmap::ProjectedPin pins[]{{a, 100.0f, 100.0f, 20.0f}, {b, 180.0f, 100.0f, 20.0f}};
+        const auto hover = [&](float x, lmap::MarkerRef previous = {}) {
+            return lmap::pickMapHover(std::nullopt, pins, true, x, 100.0f, previous);
+        };
+        CHECK(hover(135.0f) == a);  // widened entry
+        CHECK(!hover(140.0f).valid() && hover(140.0f, a) == a);  // sticky only after entry
+        CHECK(hover(146.0f, a) == b);  // another pin enters while A is still in release range
+        CHECK(!hover(51.0f, a).valid());  // past release range
+        CHECK(!lmap::pickMapHover(std::nullopt, pins, false, 100.0f, 100.0f, a).valid());
+
+        CHECK(lmap::pickMapHover(lmap::resolveFocusedPin(0x10601u, handles), pins, true, 100.0f, 100.0f, a) == b);
+        CHECK(lmap::pickMapHover(b, {}, false, 0.0f, 0.0f, a) == b);  // no projection needed
+        for (const uint32_t handle : {0u, 0x7801u}) {
+            CHECK(!lmap::pickMapHover(lmap::resolveFocusedPin(handle, handles), pins, true, 100.0f, 100.0f, a).valid());
+        }
+        std::printf("[PASS] Map hover: game focus takes precedence and projection fallback is sticky\n");
+    }
+
+    {
         CHECK(lmap::repeatsWhileHeld(VK_OEM_4) && lmap::repeatsWhileHeld(VK_OEM_6));
         lmap::KeyPress key;
         lmap::TeleportGate gate;

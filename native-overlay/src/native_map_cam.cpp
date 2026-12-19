@@ -1,4 +1,5 @@
 #include "native_map_cam.h"
+#include "blip_pool_win.h"
 #include "game_build.h"
 #include "vicehook_dyn.h"
 #include <windows.h>
@@ -475,6 +476,42 @@ bool frameGenLoaded() {
         if (GetModuleHandleW(name) != nullptr) return true;
     }
     return false;
+}
+
+std::optional<uint32_t> NativeMapCamReader::focusedBlip(uint32_t gameVersion,
+                                                        const char*& unavailableReason) const {
+    if (gameVersion != kKnownGameBuild) {
+        unavailableReason = "unknown game build";
+        return std::nullopt;
+    }
+    if (!m_verified || kBlipPoolRva + sizeof(uintptr_t) > m_imageSize) {
+        unavailableReason = "layout mismatch";
+        return std::nullopt;
+    }
+    if (!ptrOk(m_lastMgr)) {
+        unavailableReason = "map manager unavailable";
+        return std::nullopt;
+    }
+
+    constexpr uintptr_t kFocusedHandleOffset = 0x4BCu;  // Pause map cursor focus in build 1.0.2.1.
+    ReadableCache globals, flags, records;
+    uint32_t handle = 0;
+    if (!readBlipValue(m_lastMgr + kFocusedHandleOffset, handle, globals)) {
+        unavailableReason = "focus handle unreadable";
+        return std::nullopt;
+    }
+    BlipPoolHeader pool{};
+    const auto result = readBlipPoolHeader(m_base + kBlipPoolRva, pool, globals);
+    if (result != PoolRead::Ok) {
+        unavailableReason = blipPoolError(result);
+        return std::nullopt;
+    }
+    const auto slot = readBlipSlot(pool, handle, flags, records);
+    if (slot == BlipSlotRead::Unavailable) {
+        unavailableReason = "focused blip unreadable";
+        return std::nullopt;
+    }
+    return slot == BlipSlotRead::Live ? handle : 0u;
 }
 
 bool NativeMapCamReader::pollSynced(double nowSec, int syncDelayMs, NativeMapSnapshot& out) {

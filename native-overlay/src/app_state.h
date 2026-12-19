@@ -53,6 +53,10 @@ enum ButtonId : int {
     BTN_PIN_MODE_0 = 50,
 };
 
+// At the probe's viewport scale, 36 DIPs is about 68 game cursor pixels.
+inline constexpr float kFallbackHoverRadius = 36.0f;
+inline constexpr float kFallbackHoverRelease = 12.0f;
+
 struct ProjectedPin {
     MarkerRef ref{};
     float sx = 0.0f;
