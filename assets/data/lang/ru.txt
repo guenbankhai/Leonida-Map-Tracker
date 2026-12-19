@@ -9,6 +9,7 @@ teleport.not_ready = BlipMap: Невозможно телепортироват�
 ui.auto_sync_delay = Автоматическая задержка
 ui.collect_sound = Звук при сборе
 ui.motion_sync_delay = Задержка синхронизации ([ / ])
+ui.native_map_marker_overlay = Оверлей меток на карте игры
 ui.off = ВЫКЛ
 ui.reset_offset_sync_delay = Сбросить смещение и задержку
 ui.settings = Настройки

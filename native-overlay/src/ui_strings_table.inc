@@ -8,6 +8,7 @@ const UiStringDef kUiStrings[] = {
     {"ui.auto_sync_delay", L"Automatic Sync Delay"},
     {"ui.collect_sound", L"Sound When Collected"},
     {"ui.motion_sync_delay", L"Motion Sync Delay ([ / ])"},
+    {"ui.native_map_marker_overlay", L"Native Map Marker Overlay"},
     {"ui.off", L"OFF"},
     {"ui.reset_offset_sync_delay", L"Reset Offset & Sync Delay"},
     {"ui.settings", L"Settings"},

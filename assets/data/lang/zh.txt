@@ -6,6 +6,7 @@ input.unmarked = "已取消收集: "
 language.short = 中文
 teleport.not_ready = BlipMap: 无法传送（未检测到玩家角色）
 ui.motion_sync_delay = 移动同步延迟 (键 [ / ])
+ui.native_map_marker_overlay = 原生世界地图点位覆盖层
 ui.off = 关闭
 ui.reset_offset_sync_delay = 重置偏移与同步延迟默认值
 ui.settings = 显示设置
