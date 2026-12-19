@@ -183,7 +183,7 @@ public:
     void uncollectedDiveTreasures(MarkerRef site, std::vector<WorldPoint>& out) const;
     void applyGameSnapshot(const MarkerAnswers& answers, bool confirmedSwitch);
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
-    int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
+    int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true, bool gameDerived = false);
 
     const Marker* getMarker(const MarkerRef& ref) const;
     const Category* getCategory(const MarkerRef& ref) const;
@@ -207,8 +207,8 @@ private:
     std::unordered_map<int, std::vector<DiveTreasure>> m_diveTreasures;
     void loadDiveTreasures(const std::filesystem::path& path);
     int migrateReadingProgress();
-    int setCollectedKey(const std::string& key, bool value);
-    bool setCollectedPin(const std::string& key, bool value);
+    int setCollectedKey(const std::string& key, bool value, bool gameDerived = false);
+    bool setCollectedPin(const std::string& key, bool value, bool gameDerived);
     void ensureKeyIndex();
 };
 

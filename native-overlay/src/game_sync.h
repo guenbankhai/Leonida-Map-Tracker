@@ -13,11 +13,6 @@ namespace lmap {
 
 class BackgroundWriter;
 
-// An absent answer leaves the existing tick alone, including when the read failed.
-inline bool mergeProgressValue(bool collected, std::optional<bool> answer) {
-    return answer.value_or(collected);
-}
-
 using GameAnswers = std::unordered_map<uint32_t, bool>;
 using MarkerAnswers = std::unordered_map<std::string, bool>;
 
@@ -26,11 +21,11 @@ struct GameSnapshot {
     bool confirmedSwitch = false;
 };
 
-inline bool saveGenerationChanged(uint64_t settled, uint64_t current) {
-    return settled != 0 && current > settled;
+inline bool saveGenerationChanged(uint64_t settled, std::optional<uint64_t> current) {
+    return settled != 0 && current && *current > settled;
 }
 
-// Each family must give two complete, matching reads before it can clear a tick.
+// A save switch can clear ticks only for families with two complete, matching reads.
 class GameReadPass {
 public:
     static constexpr uint64_t kSettleMs = 3000;

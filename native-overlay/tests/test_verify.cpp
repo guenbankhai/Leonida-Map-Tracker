@@ -1540,17 +1540,10 @@ int main(int argc, char** argv) {
             lmap::GameSyncResolver snapshotResolver;
             lmap::LearnedItems learned;
             const auto snapshot = snapshotResolver.snapshot(items, {{0x00F01FA2u, true}, {0x02D39699u, false}}, learned);
-            const auto merge = [&](const std::string& key, bool previous) {
-                const auto answer = snapshot.find(key);
-                return lmap::mergeProgressValue(previous,
-                    answer == snapshot.end() ? std::nullopt : std::optional{answer->second});
-            };
-            CHECK(merge("mg:1098041", false));
-            CHECK(!merge("mg:1098118", true));
-            CHECK(merge("manual", true));
-            CHECK(merge("mg:1091879", true));  // the game failed to answer this collectible
-            CHECK(!merge("mg:1091879", false));
-            std::printf("[PASS] Save snapshot replaces decided ticks and keeps unanswered ticks\n");
+            CHECK(snapshot.at("mg:1098041"));
+            CHECK(!snapshot.at("mg:1098118"));
+            CHECK(!snapshot.contains("mg:1091879"));  // this read was unavailable
+            std::printf("[PASS] Save snapshots resolve positives and negatives and omit unavailable reads\n");
         }
 
         {
@@ -1597,30 +1590,47 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(folder);
             auto data = std::make_unique<lmap::MapDataStore>();
             data->progressPath = folder / "progress.json";
+            CHECK(lmap::writeWholeFile(data->progressPath, R"({"collected":["mg:1099442"]})"));
+            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
             CHECK(data->mapgenie.loadFromJson(assetsDir / "data" / "mapgenie.json", data->progress));
-            lmap::MarkerAnswers burst;
-            for (int id = 1099433; id <= 1099445; ++id) {
-                const auto key = "mg:" + std::to_string(id);
-                data->progress.collected.insert(key);
-                burst.emplace(key, false);
-            }
-            const lmap::MarkerAnswers smallBurst = {
-                {"mg:1099433", false}, {"mg:1099434", false}, {"mg:1099435", false},
-                {"mg:1099446", true},
-            };
-            data->applyGameSnapshot(smallBurst, false);
-            CHECK(data->progress.collected.size() == 14 && data->progress.isCollected("mg:1099433"));
-            burst.emplace("mg:1099446", true);
-            burst.at("mg:1099445") = true;  // still a mass loss, with a nonzero answer in the category
+            const auto& markers = data->mapgenie.markers;
+            const auto manual = std::find_if(markers.begin(), markers.end(), [](const auto& m) {
+                return m.progressKey == "mg:1099443";
+            });
+            CHECK(manual != markers.end());
+            CHECK(data->toggleCollected({static_cast<int>(manual - markers.begin())}));
+            CHECK(data->markCollectedKeys({"mg:1099444"}, false) == 1);  // proximity
+            data->applyGameSnapshot({{"mg:1099442", true}, {"mg:1099443", true}, {"mg:1099444", true},
+                                     {"mg:1099445", true}, {"mg:1099446", true}}, false);
+            const auto original = data->progress.collected;
+            CHECK(original.size() == 5);
+            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
+            CHECK(data->progress.collected == original);
+            CHECK(data->progress.isGameTick("mg:1099445") && !data->progress.isGameTick("mg:1099444"));
+
+            lmap::MarkerAnswers zero;
+            for (const auto& key : original) zero.emplace(key, false);
             CHECK(!lmap::saveGenerationChanged(0, 2));
-            CHECK(!lmap::saveGenerationChanged(2, 2));
-            data->applyGameSnapshot(burst, lmap::saveGenerationChanged(0, 2));
-            CHECK(data->progress.collected.size() == 14);
-            data->applyGameSnapshot(burst, lmap::saveGenerationChanged(2, 3));
-            CHECK(data->progress.collected.size() == 2 && data->progress.isCollected("mg:1099445") &&
-                  data->progress.isCollected("mg:1099446"));
+            CHECK(!lmap::saveGenerationChanged(2, 1));
+            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, 2));
+            CHECK(data->progress.collected == original);
+
+            zero.erase("mg:1099446");  // no stable answer for this game tick
+            zero.emplace("mg:1099441", true);
+            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, std::nullopt));
+            CHECK(data->progress.collected.size() == 6 && data->progress.isCollected("mg:1099445") &&
+                  data->progress.isCollected("mg:1099441"));
+            zero.emplace("mg:1099440", true);
+            data->applyGameSnapshot(zero, lmap::saveGenerationChanged(2, 3));
+            auto expected = original;
+            expected.erase("mg:1099445");
+            expected.insert("mg:1099441");
+            expected.insert("mg:1099440");
+            CHECK(data->progress.collected == expected);
+            CHECK(data->progress.load(data->progressPath, 0) == lmap::ProgressLoad::Read);
+            CHECK(data->progress.collected == expected);
             std::filesystem::remove_all(folder);
-            std::printf("[PASS] Exact magazine IDs, stable reads, zero-burst protection and save replacement\n");
+            std::printf("[PASS] Same-save and unavailable generation are add-only, confirmed switch replaces game ticks\n");
         }
 
         // Position pools: the nearest uncollected marker of the pool, never one already collected
@@ -2178,12 +2188,17 @@ int main(int argc, char** argv) {
         data->applyGameSnapshot(resolver.snapshot(items, {{lethal, true}}, learned), false);
         CHECK(data->progress.isCollected("mg:1101562") && data->progress.isCollected("mg:1101570"));
         data->applyGameSnapshot(resolver.snapshot(items, {{lethal, false}}, learned), false);
-        CHECK(!data->progress.isCollected("mg:1101562") && !data->progress.isCollected("mg:1101570"));
+        CHECK(data->progress.isCollected("mg:1101562") && data->progress.isCollected("mg:1101570"));
         CHECK(allCopies(true));  // missing evidence
         constexpr uint32_t offHash = 0x4B05CAADu;
         const auto negative = resolver.snapshot(items, {{offHash, false}}, learned);
         data->applyGameSnapshot(negative, false);
-        CHECK(allCopies(true));  // zero-burst guard
+        CHECK(allCopies(true));  // same-save zero
+        data->applyGameSnapshot(negative, true);
+        CHECK(allCopies(true));  // proximity ticks survive a save switch
+        CHECK(!data->toggleCollected(ref) && allCopies(false));
+        data->applyGameSnapshot({{"mg:1102848", true}}, false);
+        CHECK(allCopies(true));
         data->applyGameSnapshot(negative, true);
         CHECK(allCopies(false));
         data->applyGameSnapshot({{"mg:1091821", false}, {"mg:1102848", true}}, true);

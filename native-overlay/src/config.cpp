@@ -1,5 +1,4 @@
 #include "config.h"
-#include "game_sync.h"
 #include "background_writer.h"
 #include "ui_strings.h"
 #include "json_mini.h"
@@ -279,15 +278,27 @@ bool Config::save(const std::filesystem::path& iniPath, BackgroundWriter* writer
     return writer ? writer->submit(iniPath, std::move(content)) : writeWholeFile(iniPath, content);
 }
 
-bool ProgressStore::parse(const std::string& text, std::unordered_set<std::string>& out) {
+namespace {
+bool readProgress(const std::string& text, std::unordered_set<std::string>& collected,
+                  std::unordered_set<std::string>* gameTicks = nullptr) {
     Json root;
     if (!Json::parse(text, root)) return false;
     const auto* arr = root.get("collected");
     if (!arr || !arr->isArray()) return false;
     for (const auto& el : arr->arr) {
-        if (el.isString()) out.insert(el.str);
+        if (el.isString()) collected.insert(el.str);
+    }
+    if (const auto* game = root.get("game_derived"); gameTicks && game && game->isArray()) {
+        for (const auto& el : game->arr) {
+            if (el.isString() && collected.contains(el.str)) gameTicks->insert(el.str);
+        }
     }
     return true;
+}
+}  // namespace
+
+bool ProgressStore::parse(const std::string& text, std::unordered_set<std::string>& out) {
+    return readProgress(text, out);
 }
 
 void ProgressStore::salvage(const std::string& text, std::unordered_set<std::string>& out) {
@@ -307,6 +318,9 @@ void ProgressStore::salvage(const std::string& text, std::unordered_set<std::str
 ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD waitMs,
                                  BackgroundWriter* writer, bool restore) {
     collected.clear();
+    m_gameTicks.clear();
+    m_diskExclusions.clear();
+    m_merged = false;
     std::string content, other;
     const FileRead read = readWholeFile(jsonPath, content, waitMs);
     const auto tmp = withSuffix(jsonPath, L".tmp"), bak = withSuffix(jsonPath, L".bak");
@@ -315,7 +329,7 @@ ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD wa
         if (readWholeFile(bak, other) == FileRead::Read) salvage(other, collected);
         return ProgressLoad::Locked;
     }
-    if (read == FileRead::Read && parse(content, collected)) {
+    if (read == FileRead::Read && readProgress(content, collected, &m_gameTicks)) {
         DeleteFileW(tmp.c_str());  // left by a save cut short: out of date now
         return ProgressLoad::Read;
     }
@@ -324,7 +338,7 @@ ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD wa
         // Stopped in the middle of a save, between the old file and the new one. Without its
         // temporary file it is a new installation, or a progress deleted on purpose.
         if (readWholeFile(tmp, other, waitMs) != FileRead::Read) return ProgressLoad::Absent;
-        if (!parse(other, collected)) {
+        if (!readProgress(other, collected, &m_gameTicks)) {
             collected.clear();
             salvage(other, collected);
             if (readWholeFile(bak, other, waitMs) == FileRead::Read) salvage(other, collected);
@@ -350,28 +364,42 @@ ProgressLoad ProgressStore::load(const std::filesystem::path& jsonPath, DWORD wa
 
 std::string ProgressStore::text() const {
     std::string out = "{\"collected\":[";
-    bool first = true;
-    std::vector<std::string_view> keys(collected.begin(), collected.end());
+    std::vector<std::string> keys(collected.begin(), collected.end());
     std::sort(keys.begin(), keys.end());
-    for (const auto key : keys) {
-        if (!first) out += ',';
-        first = false;
-        out += Json::escape(std::string(key));
+    const auto appendKeys = [&](bool gameOnly) {
+        bool first = true;
+        for (const auto& key : keys) {
+            if (gameOnly && !m_gameTicks.contains(key)) continue;
+            if (!first) out += ',';
+            first = false;
+            out += Json::escape(key);
+        }
+    };
+    appendKeys(false);
+    if (!m_gameTicks.empty()) {
+        out += "],\"game_derived\":[";
+        appendKeys(true);
     }
     return out + "]}";
 }
 
-bool ProgressStore::applyGameTick(const std::string& key, bool value) {
+bool ProgressStore::setTick(const std::string& key, bool value, bool gameDerived) {
     if (m_locked) {
         if (value) m_diskExclusions.erase(key);
         else m_diskExclusions.insert(key);
     }
-    const bool before = isCollected(key);
-    const bool after = mergeProgressValue(before, value);
-    if (before == after) return false;
-    if (after) collected.insert(key);
-    else collected.erase(key);
-    return true;
+    if (!value) {
+        m_gameTicks.erase(key);
+        return collected.erase(key) != 0;
+    }
+    const bool added = collected.insert(key).second;
+    if (!gameDerived) m_gameTicks.erase(key);
+    else if (added) m_gameTicks.insert(key);  // keep existing player and legacy ticks protected
+    return added;
+}
+
+bool ProgressStore::removeGameTick(const std::string& key) {
+    return isGameTick(key) && setTick(key, false);
 }
 
 bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath, BackgroundWriter* writer) {
@@ -380,9 +408,10 @@ bool ProgressStore::mergeBeforeSave(const std::filesystem::path& jsonPath, Backg
         if (disk.load(jsonPath, 0, writer, !writer) == ProgressLoad::Locked) return false;
         m_locked = false;
         m_merged = true;
-        for (const auto& key : m_diskExclusions) disk.collected.erase(key);
+        for (const auto& key : m_diskExclusions) disk.setTick(key, false);
         m_diskExclusions.clear();
-        collected.merge(disk.collected);
+        // In a conflict, preserve the tick if either copy lacks game provenance.
+        for (const auto& key : disk.collected) setTick(key, true, disk.isGameTick(key));
     }
     return true;
 }

@@ -86,17 +86,9 @@ struct ProgressStore {
         return collected.find(key) != collected.end();
     }
 
-    bool toggle(const std::string& key) {
-        auto it = collected.find(key);
-        if (it != collected.end()) {
-            collected.erase(it);
-            return false;
-        }
-        collected.insert(key);
-        return true;
-    }
-
-    bool applyGameTick(const std::string& key, bool value);
+    bool isGameTick(const std::string& key) const { return m_gameTicks.contains(key); }
+    bool setTick(const std::string& key, bool value, bool gameDerived = false);
+    bool removeGameTick(const std::string& key);
     ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000,
                       BackgroundWriter* writer = nullptr, bool restore = true);
     // False: not written, the file is as it was. The file it replaces is kept as "<name>.bak".
@@ -112,6 +104,7 @@ struct ProgressStore {
     std::string text() const;
 
 private:
+    std::unordered_set<std::string> m_gameTicks;
     std::unordered_set<std::string> m_diskExclusions;
     bool m_locked = false;
     bool m_merged = false;

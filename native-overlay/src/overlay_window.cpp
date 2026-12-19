@@ -778,7 +778,7 @@ void OverlayWindow::threadMain() {
             if ((!foundHashes.empty() || !foundAt.empty()) && hasGameItems && m_state.cfg.gameSync) {
                 foundKeys.clear();
                 gameSyncResolver.resolve(gameItems, foundHashes, foundKeys, &learnedItems);
-                int added = m_state.data.markCollectedKeys(foundKeys, false);
+                int added = m_state.data.markCollectedKeys(foundKeys, false, true);
                 // Items with no name on the map: their learnt marker, else the nearest uncollected
                 // marker of their pool, learnt when it is close enough to be trusted
                 for (const auto& at : foundAt) {
