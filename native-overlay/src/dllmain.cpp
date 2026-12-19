@@ -1545,7 +1545,7 @@ void scriptMain() {
                     if (change.target) steps.push_back({change.id, &*change.target});
                 }
                 pinQueue.replace(std::move(steps));
-            } else if (newTargets || replanPins || (!selectPins && plannedLoad != gameLoad)) {
+            } else if (newTargets || (!selectPins && (replanPins || plannedLoad != gameLoad))) {
                 replanPins = false;
                 selectPins = true;
                 selectionCursor = selectedCount = 0;
@@ -1598,6 +1598,7 @@ void scriptMain() {
                     pinQueue.replace(std::move(steps));
                     plannedLoad = gameLoad;
                     selectPins = false;
+                    replanPins = false;
                 }
             }
             pinQueue.run(budget, [&](const PinStep& step) {

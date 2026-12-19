@@ -792,6 +792,10 @@ int main(int argc, char** argv) {
             if (marker) hidden.insert(marker->id);
         }
         CHECK(hidden.size() == 2 && hidden.count(1) == 1 && hidden.count(5) == 1);
+        CHECK(lmap::gameBlipDuplicate(*ds, gameBlips[0], types, 20.0, 0.0) == nullptr);
+        CHECK(lmap::gameBlipDuplicate(*ds, gameBlips[1], types, -20.0, 0.0) == &ds->markers[2]);
+        ds->markers[2].positionOverridden = true;
+        CHECK(lmap::gameBlipDuplicate(*ds, gameBlips[1], types, -20.0, 0.0) == nullptr);
         std::printf("[PASS] Game pins: only the nearest same-category pin within 15 m of a known sprite is hidden\n");
     }
 
@@ -2039,15 +2043,27 @@ int main(int argc, char** argv) {
         CHECK(click(lmap::SET_OFFSET_X_PLUS) && st.cfg.offsetWx == 10.0);
         CHECK(click(lmap::SET_OFFSET_Y_MINUS) && st.cfg.offsetWy == -10.0);
 
-        const auto resyncRow = std::find_if(st.menuRows.begin(), st.menuRows.end(), [](const auto& row) {
-            return row.settingId == lmap::SET_RESYNC;
-        });
-        CHECK(resyncRow != st.menuRows.end());
-        input.onLButtonDown(st, bridge, (st.listRect.left + st.listRect.right) / 2.0f,
-            st.listRect.top + (static_cast<float>(resyncRow - st.menuRows.begin()) + 0.5f) * st.listRowHeight - st.listScroll);
+        const auto clickSetting = [&](int id) {
+            const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(), [id](const auto& item) {
+                return item.settingId == id;
+            });
+            if (row == st.menuRows.end()) return false;
+            const float y = st.listRect.top + (static_cast<float>(row - st.menuRows.begin()) + 0.5f) *
+                st.listRowHeight - st.listScroll;
+            if (y >= st.listRect.bottom) return false;
+            input.onLButtonDown(st, bridge, st.listRect.left + 10.0f, y);
+            return true;
+        };
+        CHECK(clickSetting(lmap::SET_RESYNC));
         CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending && !bridge.resync.start(st.nativeMap.active));
+        const bool syncBefore = st.cfg.gameSync;
+        CHECK(clickSetting(lmap::SET_GAME_SYNC) && st.cfg.gameSync != syncBefore);
+        CHECK(bridge.gameSyncEnabled.load() == st.cfg.gameSync);
+        CHECK(clickSetting(lmap::SET_OVERLAY_ENABLED) && !st.cfg.overlayEnabled);
         CHECK(saved.load(tmpIni) && saved.syncDelayMs == delayBefore + 5 && !saved.autoSync &&
-              saved.offsetWx == 10.0 && saved.offsetWy == -10.0 && saved.popup.x == 0.0f && saved.popup.y == 1.0f);
+              saved.offsetWx == 10.0 && saved.offsetWy == -10.0 && saved.popup.x == 0.0f && saved.popup.y == 1.0f &&
+              saved.gameSync == st.cfg.gameSync && !saved.overlayEnabled);
+        CHECK(clickSetting(lmap::SET_OVERLAY_ENABLED) && st.cfg.overlayEnabled);
 
         float pinX = 0.0f, pinY = 0.0f;
         const auto& markers = st.data.mapgenie.markers;

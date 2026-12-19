@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
@@ -59,14 +60,18 @@ struct ProbeMatch {
 };
 
 // The data's marker nearest to (wx, wy) within maxDist metres
-inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double maxDist, int categoryId = -1) {
+inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double maxDist, int categoryId = -1,
+                                double offsetWx = 0.0, double offsetWy = 0.0) {
     ProbeMatch best;
     std::vector<int> inRange;
-    ds.queryWorldRect(wx - maxDist, wy - maxDist, wx + maxDist, wy + maxDist, inRange);
+    ds.queryWorldRect(wx - maxDist - std::max(0.0, offsetWx), wy - maxDist - std::max(0.0, offsetWy),
+                      wx + maxDist - std::min(0.0, offsetWx), wy + maxDist - std::min(0.0, offsetWy), inRange);
     for (int i : inRange) {
         const auto& m = ds.markers[static_cast<size_t>(i)];
         if (categoryId >= 0 && m.catId != categoryId) continue;
-        const double d = std::hypot(m.wx - wx, m.wy - wy);
+        const double pinX = m.wx + (m.positionOverridden ? 0.0 : offsetWx);
+        const double pinY = m.wy + (m.positionOverridden ? 0.0 : offsetWy);
+        const double d = std::hypot(pinX - wx, pinY - wy);
         if (d <= maxDist && (best.marker < 0 || d < best.dist)) {
             best.marker = i;
             best.dist = d;
@@ -77,14 +82,15 @@ inline ProbeMatch nearestMarker(const Dataset& ds, double wx, double wy, double 
 
 // Each game blip can hide only its nearest marker in the sprite's category.
 inline const Marker* gameBlipDuplicate(const Dataset& ds, const ProbeBlip& blip,
-                                      const std::unordered_map<uint32_t, int>& categoriesBySprite) {
+                                      const std::unordered_map<uint32_t, int>& categoriesBySprite,
+                                      double offsetWx = 0.0, double offsetWy = 0.0) {
     const auto category = categoriesBySprite.find(blip.sprite);
     if (category == categoriesBySprite.end() || blip.sprite == 0 ||
         !std::isfinite(blip.x) || !std::isfinite(blip.y) ||
         (blip.x == 0.0f && blip.y == 0.0f) || std::abs(blip.x) == 50000.0f || std::abs(blip.y) == 50000.0f) {
         return nullptr;
     }
-    const ProbeMatch match = nearestMarker(ds, blip.x, blip.y, 15.0, category->second);
+    const ProbeMatch match = nearestMarker(ds, blip.x, blip.y, 15.0, category->second, offsetWx, offsetWy);
     return match.marker >= 0 ? &ds.markers[static_cast<size_t>(match.marker)] : nullptr;
 }
 

@@ -531,6 +531,8 @@ void OverlayWindow::threadMain() {
     }
     // The live pool supplies this set on startup, load and manual resync.
     std::unordered_set<int64_t> gameDupes;
+    std::vector<ProbeBlip> gameServiceBlips;
+    double dupeOffsetX = m_state.cfg.offsetWx, dupeOffsetY = m_state.cfg.offsetWy;
     double pauseProbeDueSec = 0.0;
 
     m_state.data.applyMarkerLanguage(m_state.baseDir / "data", m_state.cfg.uiLanguage);
@@ -781,18 +783,22 @@ void OverlayWindow::threadMain() {
             const auto load = m_bridge->takeSyncUpdates(foundHashes, foundAt, snapshot, loadBlips);
             if (load != gameLoads) gameSyncResolver = {};
             gameLoads = load;
-            const auto applyDupes = [&](const std::vector<ProbeBlip>& scan) {
-                if (replaceGameDupes(gameDupes, scan, [&](const ProbeBlip& blip) -> std::optional<int64_t> {
-                    const Marker* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, categoriesBySprite);
+            auto serviceScan = m_bridge->takeServiceBlips();
+            if (serviceScan && serviceScan->load == gameLoads) loadBlips = std::move(serviceScan->blips);
+            if (loadBlips || dupeOffsetX != m_state.cfg.offsetWx || dupeOffsetY != m_state.cfg.offsetWy) {
+                if (loadBlips) gameServiceBlips = std::move(*loadBlips);
+                dupeOffsetX = m_state.cfg.offsetWx;
+                dupeOffsetY = m_state.cfg.offsetWy;
+                if (replaceGameDupes(gameDupes, gameServiceBlips, [&](const ProbeBlip& blip) -> std::optional<int64_t> {
+                    const Marker* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, categoriesBySprite,
+                                                             dupeOffsetX, dupeOffsetY);
                     return marker ? std::optional{marker->id} : std::nullopt;
                 })) {
                     pinsDirty |= workFor(GameEvent::Duplicates).pins;
                     targetPickDirty = true;
                 }
                 vh::log("Game pins: %zu duplicates of the game hidden", gameDupes.size());
-            };
-            if (loadBlips) applyDupes(*loadBlips);
-            if (auto scan = m_bridge->takeServiceBlips(); scan && scan->load == gameLoads) applyDupes(scan->blips);
+            }
             if (snapshot && hasGameItems && m_state.cfg.gameSync) {
                 m_state.data.applyGameSnapshot(gameSyncResolver.snapshot(gameItems, *snapshot, learnedItems));
             }
