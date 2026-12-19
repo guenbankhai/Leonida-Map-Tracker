@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     fs::remove_all(base);
     fs::create_directories(base);
     fs::copy(assets / "data", base / "data", fs::copy_options::recursive);
+    std::ofstream(base / "data" / "game_blip_types.txt", std::ios::app) << "ABCD 29114\n";
     // A legacy INI still publishes game pins with graphics unavailable.
     fs::copy(assets / "icons", base / "icons", fs::copy_options::recursive);
     std::ofstream(base / "BlipMap.ini") << "[overlay]\nui_language=en\n"
@@ -129,7 +130,8 @@ int main(int argc, char** argv) {
     uint64_t iconsVersion = 0;
     pumpFor(3.0, [&] { return bridge.takePinIconsAsked(iconsVersion, requested); });
     CHECK(iconsVersion != 0 && !requested.empty());
-    bridge.setPinIconsMade(iconsVersion, std::move(sprites));
+    CHECK(requested.size() == 16);
+    bridge.setPinIconResult(iconsVersion, sprites, false);
     std::vector<lmap::SharedBridge::GamePinTarget> blips;
     lmap::PinBuildCounts counts;
     std::vector<lmap::SharedBridge::TargetChange> changes;
@@ -142,6 +144,36 @@ int main(int argc, char** argv) {
     CHECK(blips.size() > 5);
     CHECK(counts.mode == 1 && counts.target == blips.size());
     CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
+
+    std::unordered_set<uint32_t> customSprites;
+    for (const auto& icon : requested) {
+        const auto sprite = 0x91810000u + static_cast<uint32_t>(customSprites.size());
+        for (int category : icon.catIds) sprites.emplace(category, sprite);
+        customSprites.insert(sprite);
+    }
+    CHECK(sprites.size() == 37);
+    bridge.setPinIconResult(iconsVersion, sprites, true);
+    const auto allCustom = [&] {
+        return !blips.empty() && std::all_of(blips.begin(), blips.end(),
+            [&](const auto& pin) { return customSprites.contains(pin.sprite); });
+    };
+    pumpFor(2.5, [&] { return takeTargets() && allCustom(); });
+    CHECK(counts.mode == 1 && allCustom());
+
+    // Feed the real overlay a Loot mapping limited to this fixture.
+    // An absent load scan must retain the previous duplicate until a complete retry.
+    const lmap::ProbeBlip lootStock{1, 0, 0, 0xABCDu, -2244.16f, -5271.33f, 5.0f, true};
+    bridge.pushStockBlips(1, {lootStock});
+    pumpFor(2.5, [&] { return takeTargets() && counts.dupes == 1; });
+    CHECK(counts.dupes == 1);
+    CHECK(std::none_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId == 1091917; }));
+    bridge.finishLoad(2, std::nullopt);
+    pumpFor(2.5, [&] { return takeTargets() && bridge.pinTargetsLoad.load() == 2; });
+    CHECK(bridge.pinTargetsLoad.load() == 2 && counts.dupes == 1);
+    bridge.pushStockBlips(2, {});
+    pumpFor(2.5, [&] { return takeTargets() && counts.dupes == 0; });
+    CHECK(counts.dupes == 0);
+    CHECK(std::any_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId == 1091917; }));
 
     pumpFor(9.0);
     CHECK(g_attempts <= 6);  // a graphics device made every two seconds for nothing would be felt

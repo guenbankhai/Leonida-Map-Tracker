@@ -74,7 +74,7 @@ struct SharedBridge {
     std::atomic<uint64_t> pinTargetsMapClose{0};
     std::atomic<int> pinTargetsCap{-1};
     std::shared_ptr<const GameItemMap> gameItems;
-    std::unordered_set<uint32_t> serviceSprites;
+    std::unordered_set<uint32_t> stockSprites;
     PerfLog perf;
     void* gameBase = nullptr;
     uint32_t gameVersion = 0;
@@ -139,7 +139,7 @@ struct SharedBridge {
     std::vector<uint32_t> foundHashes;
     std::optional<std::string> syncState;
     std::optional<GameAnswers> loadSnapshot;
-    std::optional<std::vector<ProbeBlip>> loadServiceBlips;
+    std::optional<std::vector<ProbeBlip>> loadStockBlips;
     uint64_t finishedLoad = 0;
 
     // Items matched by position: hash plus where the player stood when the game first reported it.
@@ -153,22 +153,21 @@ struct SharedBridge {
     std::vector<FoundAt> foundAt;
 
     // The script thread reads game blips. The overlay matches them against its MapGenie data.
-    std::atomic<bool> scanServiceBlips{false};
-    std::mutex serviceBlipMtx;
-    struct ServiceBlips {
+    std::mutex stockBlipMtx;
+    struct StockBlips {
         uint64_t load;
         std::vector<ProbeBlip> blips;
     };
-    std::optional<ServiceBlips> serviceBlipScan;
+    std::optional<StockBlips> stockBlipScan;
 
-    void pushServiceBlips(uint64_t load, std::vector<ProbeBlip> blips) {
-        std::lock_guard<std::mutex> lk(serviceBlipMtx);
-        serviceBlipScan = ServiceBlips{load, std::move(blips)};
+    void pushStockBlips(uint64_t load, std::vector<ProbeBlip> blips) {
+        std::lock_guard<std::mutex> lk(stockBlipMtx);
+        stockBlipScan = StockBlips{load, std::move(blips)};
         overlayWake.signal();
     }
-    std::optional<ServiceBlips> takeServiceBlips() {
-        std::lock_guard<std::mutex> lk(serviceBlipMtx);
-        return std::exchange(serviceBlipScan, std::nullopt);
+    std::optional<StockBlips> takeStockBlips() {
+        std::lock_guard<std::mutex> lk(stockBlipMtx);
+        return std::exchange(stockBlipScan, std::nullopt);
     }
 
     struct ResearchBlips {
@@ -183,13 +182,13 @@ struct SharedBridge {
     std::vector<ResearchBlips> researchBlipScans;
 
     void pushResearchBlips(ResearchBlips result) {
-        std::lock_guard lock(serviceBlipMtx);
+        std::lock_guard lock(stockBlipMtx);
         researchBlipScans.push_back(std::move(result));
         overlayWake.signal();
     }
 
     std::vector<ResearchBlips> takeResearchBlips() {
-        std::lock_guard lock(serviceBlipMtx);
+        std::lock_guard lock(stockBlipMtx);
         return std::exchange(researchBlipScans, {});
     }
 
@@ -219,10 +218,11 @@ struct SharedBridge {
     std::mutex pinIconMtx;
     uint64_t pinIconAsked = 0;
     std::atomic<uint64_t> publishedIconRequest{0};
-    std::atomic<uint64_t> publishedIconsMade{0};
+    std::atomic<uint64_t> publishedIconResult{0};
     std::vector<PinIcon> pinIconsAsked;
-    uint64_t pinIconMade = 0;
-    std::unordered_map<int, uint32_t> pinIconSprites;  // category id -> sprite hash, of pinIconMade
+    std::unordered_map<int, uint32_t> pinIconSprites;
+    bool pinIconComplete = false;
+    uint64_t pinIconResultRequest = 0;
 
     uint64_t askPinIcons(std::vector<PinIcon>&& icons) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
@@ -238,18 +238,25 @@ struct SharedBridge {
         out = std::move(pinIconsAsked);
         return true;
     }
-    void setPinIconsMade(uint64_t asked, std::unordered_map<int, uint32_t>&& sprites) {
+    void setPinIconResult(uint64_t asked, const std::unordered_map<int, uint32_t>& sprites, bool complete) {
         std::lock_guard<std::mutex> lk(pinIconMtx);
-        pinIconMade = asked;
-        pinIconSprites = std::move(sprites);
-        publishedIconsMade.store(asked, std::memory_order_release);
+        if (asked != pinIconAsked) return;
+        pinIconSprites = sprites;
+        pinIconComplete = complete;
+        pinIconResultRequest = asked;
+        publishedIconResult.fetch_add(1, std::memory_order_release);
         overlayWake.signal();
     }
-    // The request the sprites answer, 0 before any
-    uint64_t pinIconsMade(std::unordered_map<int, uint32_t>& out) {
+    bool takePinIconResult(uint64_t asked, uint64_t& seen, std::unordered_map<int, uint32_t>& sprites,
+                           bool& complete) {
+        if (seen == publishedIconResult.load(std::memory_order_acquire)) return false;
         std::lock_guard<std::mutex> lk(pinIconMtx);
-        if (pinIconMade != 0) out = pinIconSprites;
-        return pinIconMade;
+        const auto result = publishedIconResult.load(std::memory_order_relaxed);
+        if (asked != pinIconResultRequest || result == seen) return false;
+        seen = result;
+        sprites = pinIconSprites;
+        complete = pinIconComplete;
+        return true;
     }
     using TargetChange = PinChange<GamePinTarget>;
     std::mutex gamePinsMtx;
@@ -348,24 +355,24 @@ struct SharedBridge {
         foundHashes.clear();
         foundAt.clear();
         loadSnapshot.reset();
-        loadServiceBlips.reset();
+        loadStockBlips.reset();
     }
 
-    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot, std::vector<ProbeBlip> serviceBlips = {}) {
+    void finishLoad(uint64_t load, std::optional<GameAnswers> snapshot, std::optional<std::vector<ProbeBlip>> stockBlips = std::nullopt) {
         std::lock_guard lock(foundMtx);
         finishedLoad = load;
         loadSnapshot = std::move(snapshot);
-        loadServiceBlips = std::move(serviceBlips);
+        loadStockBlips = std::move(stockBlips);
         overlayWake.signal();
     }
 
     uint64_t takeSyncUpdates(std::vector<uint32_t>& hashes, std::vector<FoundAt>& positions,
-                             std::optional<GameAnswers>& snapshot, std::optional<std::vector<ProbeBlip>>& serviceBlips) {
+                             std::optional<GameAnswers>& snapshot, std::optional<std::vector<ProbeBlip>>& stockBlips) {
         std::lock_guard lock(foundMtx);
         hashes.swap(foundHashes);
         positions.swap(foundAt);
         snapshot = std::exchange(loadSnapshot, std::nullopt);
-        serviceBlips = std::exchange(loadServiceBlips, std::nullopt);
+        stockBlips = std::exchange(loadStockBlips, std::nullopt);
         return finishedLoad;
     }
 

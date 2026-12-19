@@ -507,19 +507,8 @@ void OverlayWindow::threadMain() {
         m_bridge->perf.enabled = m_state.cfg.perfLog;
     }
     m_state.data.loadAll(m_state.baseDir);
-    std::unordered_map<uint32_t, int> categoriesBySprite;
-    {
-        std::ifstream types(m_state.baseDir / "data" / "game_blip_types.txt");
-        uint32_t sprite = 0;
-        int category = 0;
-        while (types >> std::hex >> sprite >> std::dec >> category) {
-            const auto cat = m_state.data.mapgenie.catIdToIndex.find(category);
-            if (sprite != 0 && cat != m_state.data.mapgenie.catIdToIndex.end() &&
-                m_state.data.mapgenie.categories[cat->second].pinMode == Config::kServicesPinMode) {
-                categoriesBySprite.emplace(sprite, category);
-            }
-        }
-    }
+    std::ifstream typesFile(m_state.baseDir / "data" / "game_blip_types.txt");
+    const auto blipTypes = loadGameBlipTypes(typesFile, m_state.data.mapgenie);
     std::unordered_set<uint32_t> probeKnownSprites;
     bool probeFileWritten = false;
     if (m_state.cfg.blipProbe) {
@@ -531,7 +520,7 @@ void OverlayWindow::threadMain() {
     }
     // The live pool supplies this set on startup, load and manual resync.
     std::unordered_set<int64_t> gameDupes;
-    std::vector<ProbeBlip> gameServiceBlips;
+    std::vector<ProbeBlip> gameStockBlips;
     double dupeOffsetX = m_state.cfg.offsetWx, dupeOffsetY = m_state.cfg.offsetWy;
     double pauseProbeDueSec = 0.0;
 
@@ -591,7 +580,9 @@ void OverlayWindow::threadMain() {
         }
     }
     int pinIconMode = -1;
-    uint64_t pinIconAsked = 0;
+    uint64_t pinIconAsked = 0, pinIconSeen = 0;
+    bool pinIconResultReady = false;
+    bool pinIconsComplete = false;
     vh::log("Game pins: %zu category names", pinLabels.size());
     PinFallbackRules iconRules;
     if (!iconRules.load(m_state.baseDir / "data" / "minimap_icons.txt")) iconRules.loadDefaults();
@@ -599,7 +590,8 @@ void OverlayWindow::threadMain() {
     if (m_bridge) {
         m_mapCam.init(m_bridge->gameBase, m_bridge->gameVersion);
         m_bridge->gameItems = items;
-        for (const auto& [sprite, category] : categoriesBySprite) m_bridge->serviceSprites.insert(sprite);
+        for (const auto& modeTypes : blipTypes)
+            for (const auto& [sprite, category] : modeTypes) m_bridge->stockSprites.insert(sprite);
         m_bridge->targetMarkerEnabled.store(m_state.cfg.targetMarker && m_state.cfg.overlayEnabled);
         m_bridge->popupDistanceNeeded.store(m_state.cfg.pinInfo == PinInfo::Full && m_state.cfg.overlayEnabled);
         m_bridge->startupReady.store(true, std::memory_order_release);
@@ -739,7 +731,6 @@ void OverlayWindow::threadMain() {
         const bool mapClosed = wasMapOpen && !mapOpen;
         if (mapClosed) setMenuMode(false);
         if (m_bridge) {
-            m_bridge->scanServiceBlips.store(m_state.cfg.pinMode == Config::kServicesPinMode, std::memory_order_relaxed);
             if (mapClosed) {
                 m_bridge->toggleMenuRequested.store(false, std::memory_order_relaxed);
                 m_bridge->nativeMapCloses.fetch_add(1, std::memory_order_release);
@@ -783,16 +774,19 @@ void OverlayWindow::threadMain() {
             const auto load = m_bridge->takeSyncUpdates(foundHashes, foundAt, snapshot, loadBlips);
             if (load != gameLoads) gameSyncResolver = {};
             gameLoads = load;
-            auto serviceScan = m_bridge->takeServiceBlips();
-            if (serviceScan && serviceScan->load == gameLoads) loadBlips = std::move(serviceScan->blips);
+            auto stockScan = m_bridge->takeStockBlips();
+            if (stockScan && stockScan->load == gameLoads) loadBlips = std::move(stockScan->blips);
             if (loadBlips || dupeOffsetX != m_state.cfg.offsetWx || dupeOffsetY != m_state.cfg.offsetWy) {
-                if (loadBlips) gameServiceBlips = std::move(*loadBlips);
+                if (loadBlips) gameStockBlips = std::move(*loadBlips);
                 dupeOffsetX = m_state.cfg.offsetWx;
                 dupeOffsetY = m_state.cfg.offsetWy;
-                if (replaceGameDupes(gameDupes, gameServiceBlips, [&](const ProbeBlip& blip) -> std::optional<int64_t> {
-                    const Marker* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, categoriesBySprite,
-                                                             dupeOffsetX, dupeOffsetY);
-                    return marker ? std::optional{marker->id} : std::nullopt;
+                if (replaceGameDupes(gameDupes, gameStockBlips, [&](const ProbeBlip& blip) -> std::optional<int64_t> {
+                    for (const auto& modeTypes : blipTypes) {
+                        if (const auto* marker = gameBlipDuplicate(m_state.data.mapgenie, blip, modeTypes,
+                                                                   dupeOffsetX, dupeOffsetY))
+                            return marker->id;
+                    }
+                    return std::nullopt;
                 })) {
                     pinsDirty |= workFor(GameEvent::Duplicates).pins;
                     targetPickDirty = true;
@@ -994,11 +988,15 @@ void OverlayWindow::threadMain() {
                               scan.run, scan.player.wx, scan.player.wy, scan.player.wz, scan.poolCount, scan.blips.size(), scan.own, scan.unreadable);
                 out << line << scan.fow << "# handle style category sprite x y z sprite_known nearest_mapgenie_category distance_m\n";
                 std::map<uint32_t, int> byStyle, bySprite, byCategory;
-                int atOrigin = 0;
+                int atOrigin = 0, nonFixed = 0;
                 for (const auto& b : scan.blips) {
                     ++byStyle[b.style];
                     ++bySprite[b.sprite];
                     ++byCategory[b.category];
+                    if (!b.positionRead) {
+                        ++nonFixed;
+                        continue;
+                    }
                     if (b.x == 0.0f && b.y == 0.0f) {
                         ++atOrigin;
                         continue;
@@ -1025,13 +1023,15 @@ void OverlayWindow::threadMain() {
                 summary("style", byStyle);
                 summary("sprite", bySprite);
                 summary("category", byCategory);
-                out << "# at (0, 0), left out: " << atOrigin << "\n\n";
+                out << "# without fixed coordinates, left out: " << nonFixed
+                    << "\n# at (0, 0), left out: " << atOrigin << "\n\n";
                 vh::log("Blip probe: run %d written to blip_probe.txt", scan.run);
             }
         }
 
         if (m_bridge && !mapOpen && m_state.cfg.overlayEnabled && pinIconMode != m_state.cfg.pinMode) {
             pinIconMode = m_state.cfg.pinMode;
+            pinIconResultReady = false;
             pinIconAsked = m_bridge->askPinIcons(std::vector<SharedBridge::PinIcon>(modeIcons[pinIconMode]));
             pinsDirty = true;
         }
@@ -1048,7 +1048,7 @@ void OverlayWindow::threadMain() {
                 seenCollected = m_state.data.collectedRevision;
                 pinsDirty |= workFor(GameEvent::Collected).pins;
             }
-            if (settingsChanged && workFor(GameEvent::Settings, false, mapOpen).pins) {
+            if (settingsChanged && workFor(GameEvent::Settings, mapOpen).pins) {
                 seenFilters = m_state.data.filtersRevision;
                 seenConfig = m_state.configRevision;
                 pinsDirty = true;
@@ -1059,12 +1059,14 @@ void OverlayWindow::threadMain() {
             }
             const int mode = m_state.cfg.pinMode;
             const bool enabled = m_state.cfg.overlayEnabled;
-            const bool iconsReady = pinIconMode == mode &&
-                m_bridge->publishedIconsMade.load(std::memory_order_acquire) == pinIconAsked;
+            if (m_bridge->takePinIconResult(pinIconAsked, pinIconSeen, pinSprites, pinIconsComplete)) {
+                pinIconResultReady = true;
+                pinsDirty = true;
+            }
+            const bool iconsReady = pinIconMode == mode && pinIconResultReady;
             const bool readyToPublish = gameLoads != 0 && pinsDirty && tel.valid && !mapOpen && (!enabled || iconsReady);
             const bool newLoad = m_bridge->pinTargetsLoad.load(std::memory_order_relaxed) != gameLoads;
             if (readyToPublish) {
-                if (enabled) m_bridge->pinIconsMade(pinSprites);
                 // With dim on, the script thread applies the cap after checking which styles are available.
                 size_t pinCap = 0;
                 if (enabled) {

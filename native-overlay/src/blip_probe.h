@@ -1,14 +1,18 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <istream>
+#include <sstream>
+#include "config.h"
 #include <unordered_map>
 #include <vector>
 #include "map_data.h"
 
 namespace lmap {
 
-// The game's own blips, read from its pool for service pins and the research probe.
+// The game's own blips, read from its pool for duplicate filtering and the research probe.
 // Layout of VISE 0.8.0 (core/src/game_ui.cpp, map_blip_handles_in_category) for build 1.0.2.1:
 // the pool global holds a pointer to a header {entries u64, stride u32, count u32, .., flags u64 at
 // +0x28, mask u32 at +0x30}; a slot lives when its flags carry the mask, bit 31 is clear, its handle
@@ -17,6 +21,12 @@ inline constexpr uint32_t kBlipPoolRva = 0x7BC6828u;
 inline constexpr uint32_t kBlipStride = 0x150u;
 inline constexpr uint32_t kBlipPoolMaxCount = 0x10000u;
 inline constexpr size_t kBlipStyleOff = 0x88u;       // style hash (VISE map_blip_style_offset)
+// 1.0.2.1 BLIP_ADD_FOR_COORDS initializes the location object, and
+// GET_BLIP_COORDS calls its getter via CBlip+0xB0 and vtable+0x28.
+inline constexpr size_t kBlipLocationOff = 0xB0u;
+inline constexpr size_t kBlipLocationCoordsOff = 0x10u;
+inline constexpr size_t kBlipLocationGetterOff = 0x28u;
+inline constexpr uint32_t kBlipFixedCoordsGetterRva = 0x427C50u;  // loads XYZ from location+0x10
 inline constexpr size_t kBlipCategoryOff = 0x110u;   // legend filter category
 inline constexpr size_t kBlipPublishedOff = 0x114u;
 inline constexpr size_t kBlipSpriteOff = 0x128u;     // sprite override object, u32 sprite hash at +0x08 (VISE re-deep notes)
@@ -32,7 +42,7 @@ struct BlipPoolHeader {
 };
 
 inline bool blipPoolLayoutOk(const BlipPoolHeader& h) {
-    return h.entries != 0 && h.flags != 0 && h.stride == kBlipStride && h.count <= kBlipPoolMaxCount;
+    return h.entries != 0 && h.flags != 0 && h.stride == kBlipStride && h.count != 0 && h.count <= kBlipPoolMaxCount;
 }
 
 inline bool blipSlotUsed(uint32_t slotFlags, uint32_t mask) {
@@ -52,7 +62,26 @@ struct ProbeBlip {
     uint32_t category = 0;
     uint32_t sprite = 0;  // 0: no sprite override (the style's own icon)
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool positionRead = false;
 };
+
+using GameBlipTypes = std::array<std::unordered_map<uint32_t, int>, Config::kPinModes>;
+
+inline GameBlipTypes loadGameBlipTypes(std::istream& input, const Dataset& ds) {
+    GameBlipTypes types;
+    std::string line;
+    while (std::getline(input, line)) {
+        std::istringstream fields(line);
+        uint32_t sprite = 0;
+        int category = 0;
+        if (!(fields >> std::hex >> sprite >> std::dec >> category) || sprite == 0) continue;
+        const auto cat = ds.catIdToIndex.find(category);
+        if (cat == ds.catIdToIndex.end()) continue;
+        const int mode = ds.categories[cat->second].pinMode;
+        if (mode >= 0 && mode < Config::kPinModes) types[mode].emplace(sprite, category);
+    }
+    return types;
+}
 
 struct ProbeMatch {
     int marker = -1;  // index into Dataset::markers, -1: none within the distance

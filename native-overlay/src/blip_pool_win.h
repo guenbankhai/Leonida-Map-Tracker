@@ -105,6 +105,24 @@ inline BlipSlotRead readBlipSlot(const BlipPoolHeader& pool, uint32_t handle, Re
     }
 }
 
+// Inspect the location's getter address to distinguish fixed coordinates from
+// entity-backed locations. Never call the getter or dereference an entity.
+inline bool readFixedBlipPosition(uintptr_t location, uintptr_t gameBase, ProbeBlip& blip, ReadableCache& cache) {
+    if (location == 0) return false;
+    uintptr_t table = 0, getter = 0;
+    if (!readBlipValue(location, table, cache) || table == 0 ||
+        !readBlipValue(table + kBlipLocationGetterOff, getter, cache)) return false;
+    if (getter != gameBase + kBlipFixedCoordsGetterRva) return true;
+    std::array<float, 3> xyz{};
+    if (!readBlipValue(location + kBlipLocationCoordsOff, xyz, cache) ||
+        !std::all_of(xyz.begin(), xyz.end(), [](float v) { return std::isfinite(v); })) return false;
+    blip.x = xyz[0];
+    blip.y = xyz[1];
+    blip.z = xyz[2];
+    blip.positionRead = true;
+    return true;
+}
+
 // Read-only walk of the game's blip pool (kBlipPoolRva). No C++ object to unwind in here:
 // a fault ends the walk under SEH instead of the game.
 inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, ProbeBlip* out, size_t cap,
@@ -124,11 +142,12 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
         if (!blipMemoryReadable(static_cast<uintptr_t>(header->flags), header->count * sizeof(uint32_t), cache)) {
             return PoolRead::Layout;
         }
-        const auto* flags = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(header->flags));
+        const auto* flags = reinterpret_cast<const volatile uint32_t*>(static_cast<uintptr_t>(header->flags));
         uint32_t i = cursor ? *cursor : 0;
         const auto end = std::min(header->count, i + slots);
         for (; i < end && *count < cap; ++i) {
-            if (!blipSlotUsed(flags[i], header->mask)) continue;
+            const uint32_t slotFlags = flags[i];
+            if (!blipSlotUsed(slotFlags, header->mask)) continue;
             const uintptr_t blip = static_cast<uintptr_t>(header->entries) + static_cast<uintptr_t>(i) * header->stride;
             if (!blipMemoryReadable(blip, header->stride, cache)) {
                 ++*unreadable;
@@ -137,22 +156,30 @@ inline PoolRead readBlipPool(uintptr_t poolGlobal, BlipPoolHeader* header, Probe
             const auto* bytes = reinterpret_cast<const uint8_t*>(blip);
             uint32_t handle = 0;
             std::memcpy(&handle, bytes + kBlipHandleOff, sizeof(handle));
-            if (!blipSlotAlive(i, flags[i], header->mask, handle, bytes[kBlipRemovedOff],
+            if (!blipSlotAlive(i, slotFlags, header->mask, handle, bytes[kBlipRemovedOff],
                                      bytes[kBlipPublishedOff])) {
                 continue;
             }
-            ++*count;
-            if (!out) continue;  // The overlay's pause-map probe only counts alive slots.
-            ProbeBlip& b = out[*count - 1];
-            b = ProbeBlip{};
+            if (!out) {
+                ++*count;  // The overlay's pause-map probe only counts alive slots.
+                continue;
+            }
+            ProbeBlip b{};
             b.handle = handle;
             std::memcpy(&b.style, bytes + kBlipStyleOff, sizeof(b.style));
             std::memcpy(&b.category, bytes + kBlipCategoryOff, sizeof(b.category));
-            uintptr_t sprite = 0;
+            uintptr_t sprite = 0, location = 0;
             std::memcpy(&sprite, bytes + kBlipSpriteOff, sizeof(sprite));
-            if (sprite != 0 && blipMemoryReadable(sprite + 0x08u, sizeof(uint32_t), cache)) {
-                std::memcpy(&b.sprite, reinterpret_cast<const void*>(sprite + 0x08u), sizeof(b.sprite));
+            std::memcpy(&location, bytes + kBlipLocationOff, sizeof(location));
+            const bool spriteRead = sprite == 0 || readBlipValue(sprite + 0x08u, b.sprite, cache);
+            const bool positionReadable = readFixedBlipPosition(location, poolGlobal - kBlipPoolRva, b, cache);
+            if (flags[i] != slotFlags ||
+                *reinterpret_cast<const volatile uint32_t*>(blip + kBlipHandleOff) != handle) continue;
+            if (!spriteRead || !positionReadable) {
+                ++*unreadable;
+                continue;
             }
+            out[(*count)++] = b;
         }
         if (cursor) *cursor = i;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

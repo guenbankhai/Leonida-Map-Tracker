@@ -6,12 +6,35 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <utility>
 #include <array>
 #include <vector>
 #include "map_data.h"
 #include "shared_state.h"
 
 namespace lmap {
+
+// Advance only after a cell has a sprite. A provisional result can unblock
+// pin retirement while this request remains pending.
+class PinIconBuild {
+public:
+    void reset(size_t total) {
+        m_total = total;
+        m_next = 0;
+        m_deferred = m_finished = false;
+    }
+    size_t next() const { return m_next; }
+    void advance() { ++m_next; }
+    bool complete() const { return m_next == m_total; }
+    bool publishDeferred() {
+        return !complete() && !std::exchange(m_deferred, true);
+    }
+    void finish() { m_finished = complete(); }
+    bool finished() const { return m_finished; }
+private:
+    size_t m_total = 0, m_next = 0;
+    bool m_deferred = false, m_finished = true;
+};
 
 // Game pins: the MapGenie icon of each category of a pin mode, cut from icons/mapgenie_atlas.png at
 // half size, one icon per distinct atlas cell. VISE keeps at most 64 sprite names per session.

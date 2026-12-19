@@ -28,7 +28,7 @@
 #include <sstream>
 #include "../src/app_state.h"
 #include "../src/focus_diff.h"
-#include "../src/blip_probe.h"
+#include "../src/blip_pool_win.h"
 #include "../src/input_controller.h"
 #include "../src/key_conflicts.h"
 #include "../src/game_build.h"
@@ -761,6 +761,49 @@ int main(int argc, char** argv) {
     }
 
     {
+        using namespace lmap;
+        // Recreate the pool's fixed-location layout with a stock Ammu-Nation
+        // observation from the archived probe. No getter is invoked.
+        std::vector<uint8_t> entry(kBlipStride);
+        std::array<uint8_t, 0x34> pool{};
+        std::array<uintptr_t, 6> vtable{};
+        struct Location {
+            uintptr_t table;
+            uintptr_t flags;
+            std::array<float, 3> xyz;
+        } location{reinterpret_cast<uintptr_t>(vtable.data()), 0, {-2138.3f, -5535.2f, 5.3f}};
+        const auto store = [](auto& bytes, size_t offset, auto value) {
+            std::memcpy(bytes.data() + offset, &value, sizeof(value));
+        };
+        uint32_t flags = 0x01000001u;
+        uintptr_t poolPointer = reinterpret_cast<uintptr_t>(pool.data());
+        const uintptr_t global = reinterpret_cast<uintptr_t>(&poolPointer);
+        vtable[5] = global - kBlipPoolRva + kBlipFixedCoordsGetterRva;
+        store(pool, 0x00, reinterpret_cast<uintptr_t>(entry.data()));
+        store(pool, 0x08, kBlipStride);
+        store(pool, 0x0C, 1u);
+        store(pool, 0x28, reinterpret_cast<uintptr_t>(&flags));
+        store(pool, 0x30, 1u);
+        store(entry, kBlipHandleOff, 1u);
+        store(entry, kBlipPublishedOff, uint8_t{1});
+        store(entry, kBlipLocationOff, reinterpret_cast<uintptr_t>(&location));
+        BlipPoolHeader header;
+        ProbeBlip blip;
+        size_t count = 0;
+        uint32_t unreadable = 0;
+        CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable) == PoolRead::Ok);
+        CHECK(count == 1 && unreadable == 0 && blip.positionRead);
+        CHECK(blip.x == location.xyz[0] && blip.y == location.xyz[1] && blip.z == location.xyz[2]);
+        ++vtable[5];
+        CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable) == PoolRead::Ok);
+        CHECK(count == 1 && unreadable == 0 && !blip.positionRead);
+        store(entry, kBlipLocationOff, uintptr_t{1});
+        CHECK(readBlipPool(global, &header, &blip, 1, &count, &unreadable) == PoolRead::Ok);
+        CHECK(count == 0 && unreadable == 1);
+        std::printf("[PASS] Blip pool: fixed coordinates, unsupported getter and unreadable location\n");
+    }
+
+    {
         auto ds = std::make_unique<lmap::Dataset>();
         const auto addPin = [&](int64_t id, int category, double wx) {
             lmap::Marker pin;
@@ -987,6 +1030,33 @@ int main(int argc, char** argv) {
         CHECK(inMode.size() == 1651);
         for (const auto& n : inMode) CHECK(n.category && n.category->pinMode == 1);
 
+        std::ifstream reviewedTypes(assetsDir / "data" / "game_blip_types.txt");
+        const auto stockTypes = lmap::loadGameBlipTypes(reviewedTypes, mg);
+        CHECK(stockTypes[0].at(0x66DB6F9Du) == 29041);
+        CHECK(stockTypes[0].at(0x6A226E4Eu) == 29033 && stockTypes[0].at(0x5EB74940u) == 29055);
+        CHECK(!stockTypes[1].contains(0x9386A142u) && !stockTypes[2].contains(0x7FEC961Bu));
+        std::istringstream proposals("# Synthetic mappings for all modes\nA0 29041\nA1 29114\nA2 29019\nA3 -1\n");
+        const auto proposedTypes = lmap::loadGameBlipTypes(proposals, mg);
+        const std::array proposedCategories{29041, 29114, 29019};
+        for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
+            const uint32_t sprite = 0xA0u + mode;
+            const int category = proposedCategories[mode];
+            CHECK(proposedTypes[mode].size() == 1 && proposedTypes[mode].at(sprite) == category);
+            const auto marker = std::find_if(mg.markers.begin(), mg.markers.end(),
+                [&](const auto& entry) { return entry.catId == category; });
+            CHECK(marker != mg.markers.end());
+            const lmap::ProbeBlip stock{1, 0, 0, sprite, static_cast<float>(marker->wx), static_cast<float>(marker->wy)};
+            const auto* duplicate = lmap::gameBlipDuplicate(mg, stock, proposedTypes[mode]);
+            CHECK(duplicate && duplicate->id == marker->id);
+            CHECK(!lmap::gameBlipDuplicate(mg, stock, proposedTypes[(mode + 1) % lmap::Config::kPinModes]));
+            const std::unordered_set<int64_t> dupes{duplicate->id};
+            lmap::MapDataStore::PinExclusions exclusions;
+            st.data.nearestUncollected(marker->wx, marker->wy, 25.0, 100, inMode, true, mode, &dupes, 0.0, 0.0,
+                                           &exclusions);
+            CHECK(exclusions.dupes == 1);
+            CHECK(std::none_of(inMode.begin(), inMode.end(), [&](const auto& pin) { return pin.markerId == marker->id; }));
+        }
+
         // A group of two modes: its switch moves only the categories of the shown mode, and is kept
         int robberies = -1;
         for (int g = 0; g < static_cast<int>(mg.groups.size()); ++g) if (mg.groups[g].name == "Robberies") robberies = g;
@@ -1017,9 +1087,10 @@ int main(int argc, char** argv) {
             atlas.pixels[i] = 200;
             atlas.pixels[i + 3] = (i / 4) % 2 ? 255 : 0;
         }
+        const std::array<size_t, 3> expectedIcons{60, 16, 12};
         for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
             const auto icons = lmap::cutPinIcons(mg, mode, atlas);
-            CHECK(!icons.empty() && icons.size() <= lmap::kPinIconSlots);
+            CHECK(icons.size() == expectedIcons[mode] && icons.size() <= lmap::kPinIconSlots);
             std::set<int> served;
             std::set<std::array<int, 4>> cells;
             for (const auto& icon : icons) {
@@ -2277,12 +2348,11 @@ int main(int argc, char** argv) {
         using namespace lmap;
         constexpr auto load = workFor(GameEvent::Load);
         CHECK(load.pins && load.validate && load.sync && load.waypoint && load.duplicates);
-        constexpr auto close = workFor(GameEvent::MapClose, true);
+        constexpr auto close = workFor(GameEvent::MapClose);
         CHECK(close.pins && close.validate && close.sync && close.waypoint && close.duplicates);
-        CHECK(!workFor(GameEvent::MapClose).duplicates);
         constexpr auto key = workFor(GameEvent::PauseKey);
         CHECK(!key.pins && !key.validate && key.sync && !key.waypoint && !key.duplicates);
-        CHECK(workFor(GameEvent::Settings).pins && !workFor(GameEvent::Settings, true, true).pins);
+        CHECK(workFor(GameEvent::Settings).pins && !workFor(GameEvent::Settings, true).pins);
         CHECK(workFor(GameEvent::Collected).pins && !workFor(GameEvent::Collected).sync);
         CHECK(workFor(GameEvent::Duplicates).pins && !workFor(GameEvent::Duplicates).sync);
 
@@ -2294,6 +2364,18 @@ int main(int argc, char** argv) {
         CHECK(!dupes.contains(1) && dupes.contains(2) && dupes.contains(3) && dupes.size() == 2);
         CHECK(!replaceGameDupes(dupes, std::vector<int64_t>{3, 2}, match));
         CHECK(replaceGameDupes(dupes, std::vector<int64_t>{}, match) && dupes.empty());
+
+        PinIconBuild icons;
+        icons.reset(16);
+        for (size_t i = 0; i < 4; ++i) icons.advance();
+        CHECK(icons.publishDeferred() && !icons.publishDeferred());
+        icons.finish();
+        CHECK(!icons.finished() && icons.next() == 4);
+        while (!icons.complete()) icons.advance();
+        icons.finish();
+        CHECK(icons.finished() && icons.next() == 16);
+        icons.reset(12);
+        CHECK(icons.next() == 0 && !icons.finished() && icons.publishDeferred());
 
         ResyncRequest resync;
         CHECK(resync.status(0) == ResyncStatus::Idle && !resync.start(false));

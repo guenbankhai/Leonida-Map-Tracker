@@ -263,64 +263,76 @@ public:
               const std::unordered_map<uint32_t, size_t>& liveSprites) {
         if (m_asked != g_bridge.publishedIconRequest.load(std::memory_order_acquire) &&
             g_bridge.takePinIconsAsked(m_asked, m_icons)) {
-            m_next = m_iconsMade = 0;
+            m_build.reset(m_icons.size());
             m_sprites.clear();
             m_askedTick = ticks;
-            m_full = false;
+            m_retryTick = 0;
+            m_loggedRefusal = false;
             for (auto& slot : m_slots) {
                 slot.reserved = slot.hash != 0 && std::any_of(m_icons.begin(), m_icons.end(),
                     [&](const auto& icon) { return icon.cell == slot.cell; });
             }
         }
-        if (m_asked == 0 || m_next > m_icons.size()) return;
-        if (!m_ui.available && !m_gaveUp && ticks % 30 == 0) fetchTable();
+        if (m_asked == 0 || m_build.finished() || ticks < m_retryTick) return;
         if (!m_ui.map_sprite_add && !m_icons.empty()) {
-            if (!m_gaveUp && ticks - m_askedTick <= 600) return;
-            if (!m_gaveUp) vh::log("Game pins: VISE's game UI table is not available, pins without MapGenie icons");
-            m_gaveUp = true;  // no VISE here: the pins keep the game's icon
-            m_next = m_icons.size();
-        }
-        while (m_next < m_icons.size() && budget.available()) {
-            const auto& icon = m_icons[m_next++];
-            const auto cached = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& slot) {
-                return slot.hash != 0 && slot.cell == icon.cell;
-            });
-            if (cached != m_slots.end()) {
-                ++m_iconsMade;
-                for (int id : icon.catIds) m_sprites[id] = cached->hash;
-                continue;
+            if (!m_ui.available) fetchTable();
+            if (!m_ui.map_sprite_add) {
+                m_retryTick = ticks + 30;
+                if (ticks - m_askedTick > 600) publishDeferred("VISE's sprite API unavailable");
+                return;
             }
-            if (m_full) continue;
-            // A sprite name is shared across modes. Leave the image of every live blip intact.
-            const auto free = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& slot) {
-                return !slot.reserved && !liveSprites.contains(slot.hash);
-            });
-            if (free == m_slots.end()) continue;
-            const std::string name = "lmt_pin_" + std::to_string(free - m_slots.begin() + 1);
-            vise_gameui_map_sprite_v1 sprite{};
-            sprite.size = sizeof(sprite);
-            sprite.name = name.c_str();
-            sprite.rgba = icon.rgba.data();
-            sprite.width = static_cast<uint32_t>(icon.width);
-            sprite.height = static_cast<uint32_t>(icon.height);
-            sprite.shape = VISE_GAMEUI_MAP_SPRITE_FRAME_NONE;
-            uint32_t hash = 0;
-            const vise_status_t status = m_ui.map_sprite_add(m_ui.ctx, &sprite, &hash);
-            if (status != VISE_OK || hash == 0) {
-                vh::log("Game pins: sprite %s refused (%d)", name.c_str(), static_cast<int>(status));
-                m_full = status == VISE_ERR_OUT_OF_MEMORY;
-                continue;
-            }
-            *free = {icon.cell, hash, true};
-            ++m_iconsMade;
-            for (int id : icon.catIds) m_sprites[id] = hash;
         }
-        if (m_next == m_icons.size()) finish();
+        while (!m_build.complete() && budget.available()) {
+            const auto& icon = m_icons[m_build.next()];
+            auto slot = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& candidate) {
+                return candidate.hash != 0 && candidate.cell == icon.cell;
+            });
+            if (slot == m_slots.end()) {
+                // Keep all live images intact during the overlap. Publish the available
+                // sprites so the new targets can retire the old pins and free their slots.
+                slot = std::find_if(m_slots.begin(), m_slots.end(), [&](const auto& candidate) {
+                    return !candidate.reserved && !liveSprites.contains(candidate.hash);
+                });
+                if (slot == m_slots.end()) {
+                    publishDeferred("waiting for the outgoing pins");
+                    return;
+                }
+                const std::string name = "lmt_pin_" + std::to_string(slot - m_slots.begin() + 1);
+                vise_gameui_map_sprite_v1 sprite{};
+                sprite.size = sizeof(sprite);
+                sprite.name = name.c_str();
+                sprite.rgba = icon.rgba.data();
+                sprite.width = static_cast<uint32_t>(icon.width);
+                sprite.height = static_cast<uint32_t>(icon.height);
+                sprite.shape = VISE_GAMEUI_MAP_SPRITE_FRAME_NONE;
+                uint32_t hash = 0;
+                const vise_status_t status = m_ui.map_sprite_add(m_ui.ctx, &sprite, &hash);
+                if (status != VISE_OK || hash == 0) {
+                    if (!m_loggedRefusal) {
+                        vh::log("Game pins: sprite %s refused (%d), retrying", name.c_str(), static_cast<int>(status));
+                        m_loggedRefusal = true;
+                    }
+                    m_retryTick = ticks + 30;
+                    if (ticks - m_askedTick > 600) publishDeferred("waiting for sprite registration");
+                    return;
+                }
+                *slot = {icon.cell, hash, true};
+            }
+            for (int id : icon.catIds) m_sprites[id] = slot->hash;
+            m_build.advance();
+        }
+        if (m_build.complete()) {
+            vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_build.next(), m_icons.size(), m_sprites.size());
+            g_bridge.setPinIconResult(m_asked, m_sprites, true);
+            m_build.finish();
+            m_icons.clear();
+            m_sprites.clear();
+        }
     }
 
     bool pending() const {
         return m_asked != g_bridge.publishedIconRequest.load(std::memory_order_acquire) ||
-               (m_asked != 0 && m_next <= m_icons.size());
+               (m_asked != 0 && !m_build.finished());
     }
 
     bool hasStyleApi() {
@@ -367,12 +379,10 @@ private:
         m_ui = ui;
         vh::log("Game pins: VISE game UI table found (%u bytes)", ui.size);
     }
-    void finish() {
-        vh::log("Game pins: %zu of %zu icons made, for %zu categories", m_iconsMade, m_icons.size(), m_sprites.size());
-        g_bridge.setPinIconsMade(m_asked, std::move(m_sprites));
-        m_sprites.clear();
-        m_icons.clear();
-        m_next = 1;
+    void publishDeferred(const char* reason) {
+        if (!m_build.publishDeferred()) return;
+        vh::log("Game pins: %zu of %zu icons ready, %s", m_build.next(), m_icons.size(), reason);
+        g_bridge.setPinIconResult(m_asked, m_sprites, false);
     }
 
     struct SpriteSlot {
@@ -383,12 +393,12 @@ private:
     std::array<SpriteSlot, lmap::kPinIconSlots> m_slots{};
     vise_gameui_api_v1 m_ui{};
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> m_dimStyles;
-    bool m_gaveUp = false;
-    bool m_full = false;
+    bool m_loggedRefusal = false;
+    lmap::PinIconBuild m_build;
     uint64_t m_asked = 0;
     uint64_t m_askedTick = 0;
     std::vector<lmap::SharedBridge::PinIcon> m_icons;
-    size_t m_next = 0, m_iconsMade = 0;
+    uint64_t m_retryTick = 0;
     std::unordered_map<int, uint32_t> m_sprites;
 };
 PinIconMaker g_pinIcons;
@@ -853,7 +863,7 @@ void scriptMain() {
     bool snapshotComplete = false;
     bool previousSyncEnabled = g_bridge.gameSyncEnabled.load(std::memory_order_relaxed);
     bool manualResync = false;
-    std::optional<std::vector<lmap::ProbeBlip>> loadServiceBlips;
+    std::optional<std::vector<lmap::ProbeBlip>> loadStockBlips;
     lmap::GameAnswers snapshot;
     const char* loadSource = "startup";
     using SaveDataGet = decltype(vise_gameui_api_v1::save_data_get);
@@ -893,23 +903,23 @@ void scriptMain() {
         }
     };
 
-    // Read service duplicates for each load and on the existing Services map-close scan.
-    const bool canReadBlips = g_bridge.gameVersion == kSyncBuild && g_bridge.gameBase &&
-                              vh::nativeAvailable(ID_GET_BLIP_COORDS) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
+    // Read stock duplicate candidates for every mode on load and map close.
+    const bool canReadBlips = g_bridge.gameVersion == kSyncBuild && g_bridge.gameBase;
     const bool blipProbeOn = startupConfig.blipProbe && canReadBlips;
     const bool canQueryFow = blipProbeOn && vh::nativeAvailable(kIsLocationRevealedInFowArea);
     if (startupConfig.blipProbe) vh::log("Blip probe: %s", blipProbeOn ? "on" : "not on this build");
     std::vector<lmap::ProbeBlip> probeBlips;
     lmap::BlipPoolHeader probeHeader;
-    size_t blipProbeCursor = 0;
     uint32_t poolCursor = 0;
-    bool walkingPool = false;
     std::array<lmap::ProbeBlip, 32> poolScratch;
     size_t probeOwn = 0;
     uint32_t probeUnreadable = 0;
     int probeRuns = 0;
     bool probeReading = false;
-    bool scanForServices = false;
+    bool loadDupeScanAttempted = false;
+    bool scanFailed = false;
+    size_t mappedWithoutPosition = 0, mappedWithPosition = 0;
+    uint64_t retryScanMs = 0;
     bool fullDupeScan = false;
     bool logResearchScan = false;
     ULONGLONG initialScanMs = 0;  // research only
@@ -930,9 +940,8 @@ void scriptMain() {
         };
         const bool mapOpen = g_bridge.nativeMapOpen.load(std::memory_order_acquire);
         const uint64_t mapCloses = g_bridge.nativeMapCloses.load(std::memory_order_acquire);
-        const bool services = g_bridge.scanServiceBlips.load(std::memory_order_relaxed);
         const bool mapClosed = mapCloses != seenMapCloses;
-        const auto closeWork = lmap::workFor(lmap::GameEvent::MapClose, services);
+        const auto closeWork = lmap::workFor(lmap::GameEvent::MapClose);
         if (mapClosed) {
             seenMapCloses = mapCloses;
             closePending = true;
@@ -981,9 +990,10 @@ void scriptMain() {
             g_bridge.discardSyncUpdates();
             snapshotPending = true;
             snapshotComplete = false;
-            loadServiceBlips.reset();
-            probeReading = walkingPool = false;
-            mapCloseScanMs = 0;
+            loadStockBlips.reset();
+            loadDupeScanAttempted = false;
+            probeReading = false;
+            retryScanMs = mapCloseScanMs = 0;
             validatePins = true;
             validationCursor.reset();
             loadPending = true;
@@ -1387,15 +1397,13 @@ void scriptMain() {
         }
 
         // Commit only after a subsequent generation check verifies the completed pass.
-        const bool commitSnapshot = snapshotPending && snapshotComplete && (!canReadBlips || loadServiceBlips) &&
+        const bool commitSnapshot = snapshotPending && snapshotComplete && (!canReadBlips || loadDupeScanAttempted) &&
             !loadPending && !mapOpen &&
             playerReady && !tel.screenFadedOut && (!generationAvailable || checkedGeneration || !syncEnabled);
         if (commitSnapshot) {
             std::optional<lmap::GameAnswers> completed;
             if (syncEnabled) completed.emplace(std::move(snapshot));
-            g_bridge.finishLoad(++gameLoad, std::move(completed),
-                                loadServiceBlips ? std::move(*loadServiceBlips) : std::vector<lmap::ProbeBlip>{});
-            loadServiceBlips.reset();
+            g_bridge.finishLoad(++gameLoad, std::move(completed), std::exchange(loadStockBlips, std::nullopt));
             snapshotPending = snapshotComplete = false;
         }
         const bool sweepFinished = runSync && !scanPending && !extraPending && !statPending;
@@ -1765,18 +1773,15 @@ void scriptMain() {
         }
         if (measure && (checkPins || pinWork || iconWork)) g_bridge.perf.elapsed(lmap::PerfLog::Queue, queueStart);
 
-        // Pool and coordinate reads share scratch and resume on the next script tick.
+        // Read position and sprite in the same validated pool pass.
         const bool canScanNow = canReadBlips && tel.valid && !tel.screenFadedOut && !mapOpen;
-        const bool fullDue = snapshotPending && !loadPending && !validatePins && !loadServiceBlips;
+        const bool fullDue = snapshotPending && !loadPending && !validatePins && !loadDupeScanAttempted;
         if (canScanNow && blipProbeOn && initialScanMs == 0) initialScanMs = nowMs + 30000;
-        if (!services && !blipProbeOn) {
-            if (!fullDupeScan) probeReading = walkingPool = false;
-            mapCloseScanMs = 0;
-        }
         const bool initialDue = blipProbeOn && !initialScanDone && initialScanMs && nowMs >= initialScanMs;
         const bool closeDue = mapCloseScanMs && nowMs >= mapCloseScanMs;
+        const bool retryDue = retryScanMs && nowMs >= retryScanMs;
         const bool scanWork = canScanNow && (fullDue || probeReading ||
-            (!snapshotPending && (initialDue || closeDue)));
+            (!snapshotPending && (initialDue || closeDue || retryDue)));
         const auto scanStart = measure && scanWork ? lmap::qpcNow() : 0;
         if (scanWork && !probeReading && budget.available()) {
             fullDupeScan = fullDue;
@@ -1784,32 +1789,32 @@ void scriptMain() {
             initialScanDone |= logResearchScan && initialDue;
             if (closeDue) mapCloseScanMs = 0;
             if (logResearchScan) ++probeRuns;
-            scanForServices = fullDupeScan || services;
             poolCursor = 0;
             probeOwn = probeUnreadable = 0;
-            blipProbeCursor = 0;
+            mappedWithoutPosition = mappedWithPosition = 0;
             probeBlips.clear();
             probeHeader = {};
-            walkingPool = probeReading = true;
+            probeReading = true;
             if (logResearchScan) {
                 std::ostringstream fow;
                 if (canQueryFow) logFowProbe(fow, tel);
-                else fow << "# FOW native unavailable\\n";
+                else fow << "# FOW native unavailable\n";
                 probeFow = fow.str();
             }
         }
         if (scanWork && probeReading) {
-            while (walkingPool && budget.available()) {
+            while (probeReading && budget.available()) {
                 size_t read = 0;
                 uint32_t unreadable = 0;
                 const auto result = lmap::readBlipPool(reinterpret_cast<uintptr_t>(g_bridge.gameBase) + lmap::kBlipPoolRva,
                     &probeHeader, poolScratch.data(), poolScratch.size(), &read, &unreadable, &poolCursor,
                     static_cast<uint32_t>(poolScratch.size()));
                 if (result != lmap::PoolRead::Ok) {
-                    vh::log("Blip pool: %s", lmap::blipPoolError(result));
-                    walkingPool = probeReading = false;
-                    if (fullDupeScan) loadServiceBlips.emplace();
-                    probeBlips.clear();
+                    if (!scanFailed) vh::log("Blip pool: %s, keeping duplicates and retrying", lmap::blipPoolError(result));
+                    scanFailed = true;
+                    retryScanMs = nowMs + 1000;
+                    probeReading = false;
+                    loadDupeScanAttempted |= fullDupeScan;
                     break;
                 }
                 probeUnreadable += unreadable;
@@ -1817,36 +1822,41 @@ void scriptMain() {
                     const auto& blip = poolScratch[i];
                     if (ownedHandles.contains(blip.handle)) {
                         ++probeOwn;
-                    } else if (logResearchScan || g_bridge.serviceSprites.contains(blip.sprite)) {
-                        probeBlips.push_back(blip);
+                        continue;
                     }
+                    const bool mapped = g_bridge.stockSprites.contains(blip.sprite);
+                    if (mapped) {
+                        if (blip.positionRead) ++mappedWithPosition;
+                        else ++mappedWithoutPosition;
+                    }
+                    if (logResearchScan || mapped) probeBlips.push_back(blip);
                 }
-                walkingPool = poolCursor < probeHeader.count;
-            }
-            while (probeReading && !walkingPool && blipProbeCursor < probeBlips.size() && budget.available()) {
-                auto& b = probeBlips[blipProbeCursor++];
-                if (ownedHandles.contains(b.handle) || !blipExists(static_cast<int>(b.handle))) continue;
-                const auto at = vh::invoke<vh::Vector3>(ID_GET_BLIP_COORDS, static_cast<uint64_t>(b.handle));
-                b.x = at.x;
-                b.y = at.y;
-                b.z = at.z;
-            }
-            if (probeReading && !walkingPool && blipProbeCursor == probeBlips.size()) {
+                if (poolCursor < probeHeader.count) continue;
+
                 probeReading = false;
-                if (scanForServices) {
+                loadDupeScanAttempted |= fullDupeScan;
+                // Entity-backed blips have no fixed position in this layout.
+                // Keep the old set if a scan failed or no mapped location could be decoded.
+                if (probeUnreadable || (mappedWithPosition == 0 && mappedWithoutPosition != 0)) {
+                    if (!scanFailed) vh::log("Blip pool: unreadable %u, mapped without fixed position %zu, keeping duplicates and retrying",
+                                             probeUnreadable, mappedWithoutPosition);
+                    scanFailed = true;
+                    retryScanMs = nowMs + 1000;
+                } else {
                     std::vector<lmap::ProbeBlip> matches;
                     for (const auto& blip : probeBlips) {
-                        if ((blip.x != 0.0f || blip.y != 0.0f) && g_bridge.serviceSprites.contains(blip.sprite))
-                            matches.push_back(blip);
+                        if (blip.positionRead && g_bridge.stockSprites.contains(blip.sprite)) matches.push_back(blip);
                     }
-                    if (fullDupeScan) loadServiceBlips = std::move(matches);
-                    else if (services) g_bridge.pushServiceBlips(gameLoad, std::move(matches));
+                    if (scanFailed) vh::log("Blip pool: retry succeeded");
+                    scanFailed = false;
+                    retryScanMs = 0;
+                    if (fullDupeScan) loadStockBlips = std::move(matches);
+                    else g_bridge.pushStockBlips(gameLoad, std::move(matches));
                 }
                 if (logResearchScan) {
                     g_bridge.pushResearchBlips({probeRuns, probeHeader.count, probeOwn, probeUnreadable,
                                                 tel, std::move(probeFow), std::move(probeBlips)});
                 }
-                probeBlips.clear();
             }
         }
 

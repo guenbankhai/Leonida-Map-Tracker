@@ -1,4 +1,4 @@
-"""Build data/game_blip_types.txt from blip_probe.txt and MapGenie's world coordinates."""
+"""Suggest sprite mappings from blip_probe.txt and MapGenie world coordinates."""
 
 import argparse
 import json
@@ -34,10 +34,7 @@ def main():
 
     accepted = sorted((sprite, next(iter(ids))) for sprite, ids in sprite_categories.items()
                       if len(ids) == 1 and None not in ids)
-    (data_dir / "game_blip_types.txt").write_text(
-        "".join(f"{sprite:08X} {category}\n" for sprite, category in accepted),
-        encoding="utf-8", newline="\r\n")
-    print(f"{len(accepted)} sprites")
+    print(f"{len(accepted)} candidates. Verify the stock labels before updating game_blip_types.txt.")
     for sprite, category in accepted:
         print(f"{sprite:08X} {category} {categories[category]}")
 

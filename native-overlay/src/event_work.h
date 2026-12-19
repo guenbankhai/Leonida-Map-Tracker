@@ -19,12 +19,12 @@ struct EventWork {
     bool waypoint;
     bool duplicates;
 };
-constexpr EventWork workFor(GameEvent event, bool services = false, bool mapOpen = false) {
+constexpr EventWork workFor(GameEvent event, bool mapOpen = false) {
     return {event != GameEvent::PauseKey && (event != GameEvent::Settings || !mapOpen),
             event == GameEvent::Load || event == GameEvent::MapClose,
             event == GameEvent::Load || event == GameEvent::MapClose || event == GameEvent::PauseKey,
             event == GameEvent::Load || event == GameEvent::MapClose,
-            event == GameEvent::Load || (event == GameEvent::MapClose && services)};
+            event == GameEvent::Load || event == GameEvent::MapClose};
 }
 
 enum class ResyncStatus { Idle, Pending, Running, Done };

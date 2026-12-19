@@ -583,7 +583,7 @@ void MapDataStore::nearestUncollected(double wx, double wy, double maxDist,
         const Category& cat = mapgenie.categories[m.catIndex];
         if (pinMode >= 0 && cat.pinMode != pinMode) continue;
         const bool filtered = !cat.enabled || (m.collectedCached && !withCollected);
-        const bool duplicate = !filtered && pinMode == Config::kServicesPinMode && gameDupes && gameDupes->contains(m.id);
+        const bool duplicate = !filtered && gameDupes && gameDupes->contains(m.id);
         if (!exclusions && (filtered || duplicate)) continue;
         const double pinX = m.wx + (m.positionOverridden ? 0.0 : offsetWx);
         const double pinY = m.wy + (m.positionOverridden ? 0.0 : offsetWy);
