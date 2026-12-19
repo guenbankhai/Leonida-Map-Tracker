@@ -58,7 +58,8 @@ def main():
     parsed = json.loads(Path(args.parsed).read_text(encoding="utf-8"))
     places = json.loads(Path(args.places).read_text(encoding="utf-8"))
     mapgenie = json.loads(Path(args.mapgenie).read_text(encoding="utf-8"))
-    table, sets, set_members = load_item_table(args.items)
+    reading = {}
+    table, sets, set_members = load_item_table(args.items, reading)
     progress_path = Path(args.progress)
     progress = json.loads(progress_path.read_text(encoding="utf-8"))
     collected = progress.get("collected", [])
@@ -77,8 +78,9 @@ def main():
         if category in ("collectible", "gang_operation"):
             found_hashes.add(item_hash)
             kind, key = table.get(item_hash, (None, None))
-            if kind in ("c", "w", "g", "k") and key in by_key:
-                matched.append((category, item.get("name") or "%08x" % item_hash, by_key[key]))
+            if kind in ("c", "w", "g", "k"):
+                matched.extend((category, item.get("name") or "%08x" % item_hash, by_key[pin])
+                               for pin in reading.get(key, (key,)) if pin in by_key)
             elif kind is None or kind == "p":
                 unmatched["%s (%s)" % (category, key or "unknown id")] += 1
         elif category == "robbery_location":

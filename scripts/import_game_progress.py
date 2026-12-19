@@ -50,7 +50,8 @@ def main():
     args = parser.parse_args()
 
     found = read_found(args.feed)
-    table, sets, set_members = load_item_table(args.items)
+    reading = {}
+    table, sets, set_members = load_item_table(args.items, reading)
     mapgenie = json.loads(Path(args.mapgenie).read_text(encoding="utf-8"))
     categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
     by_key = {"mg:%d" % m["id"]: m for m in mapgenie["markers"]}
@@ -62,8 +63,8 @@ def main():
     keys, unmatched = [], collections.Counter()
     for item_hash in sorted(found):
         kind, key = table.get(item_hash, (None, None))
-        if kind in ("c", "w", "g", "k") and key in by_key:
-            keys.append(key)
+        if kind in ("c", "w", "g", "k"):
+            keys.extend(pin for pin in reading.get(key, (key,)) if pin in by_key)
         elif kind == "p":
             unmatched["no name in common with the map (%s)" % key] += 1
         elif kind is None:

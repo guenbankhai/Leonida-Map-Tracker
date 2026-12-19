@@ -93,6 +93,15 @@ public:
     const GameItem* find(uint32_t hash) const;
     const std::vector<GameItem>& items() const { return m_items; }
     const std::unordered_map<std::string, GameItemSet>& sets() const { return m_sets; }
+    const auto& readingGroups() const { return m_readingGroups; }
+    const std::string& readingKey(const std::string& key) const {
+        const auto it = m_readingByPin.find(key);
+        return it == m_readingByPin.end() ? key : it->second;
+    }
+    const std::vector<std::string>* readingCopies(const std::string& key) const {
+        const auto it = m_readingGroups.find(readingKey(key));
+        return it == m_readingGroups.end() ? nullptr : &it->second;
+    }
     // Markers ticked with that one: the safes of an illegal operation, cleared only once they are looted.
     const std::vector<std::string>* companions(const std::string& progressKey) const {
         auto it = m_companions.find(progressKey);
@@ -115,6 +124,8 @@ private:
     std::unordered_map<std::string, std::vector<std::string>> m_pools;
     std::unordered_map<std::string, size_t> m_poolItems;
     std::unordered_map<std::string, std::vector<std::string>> m_companions;
+    std::unordered_map<std::string, std::vector<std::string>> m_readingGroups;
+    std::unordered_map<std::string, std::string> m_readingByPin;
     std::unordered_map<uint32_t, size_t> m_byHash;
 };
 
@@ -262,7 +273,8 @@ private:
 class LearnedItems {
 public:
     // Reads the file if there is one and remembers its path for add().
-    void load(const std::filesystem::path& path, BackgroundWriter* writer = nullptr);
+    void load(const std::filesystem::path& path, BackgroundWriter* writer = nullptr,
+              const GameItemMap* verified = nullptr);
     const std::string* find(uint32_t hash) const;
     // Keeps the pair and appends it to the file; false if the id was already known.
     bool add(uint32_t hash, const std::string& key);

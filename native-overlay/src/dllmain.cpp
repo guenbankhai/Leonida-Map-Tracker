@@ -1311,10 +1311,11 @@ void scriptMain() {
                         continue;
                     }
                     const int unexplained = found - known;
-                    // The whole category found and as many markers as the game has items: all of them
-                    if (!counter.completeSent && hasCategoryTotal && counter.poolSize > 0 && found == counter.poolSize &&
+                    // Reading counts titles, even when the same title has several markers.
+                    if (!counter.completeSent && hasCategoryTotal && counter.poolSize > 0 && found > 0 &&
+                        (counter.pool == "reading" || found == counter.poolSize) &&
                         vh::invoke<int>(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES,
-                                        static_cast<uint64_t>(counter.category), static_cast<uint64_t>(0)) == counter.poolSize) {
+                                        static_cast<uint64_t>(counter.category), static_cast<uint64_t>(0)) == found) {
                         counter.completeSent = true;
                         answer(counter.category, true);
                         vh::log("Game sync: category %08X (%s) complete, its %d markers ticked",

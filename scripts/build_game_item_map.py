@@ -11,6 +11,7 @@ The link from each id to a marker of the map is made here, with the rules of gam
 
 Line format: <id as 8 hex digits> <c|w|s|p> <progress key, set name or pool name>
   c = collectible, asked to the game with _COLLECTABLE_GET_NUM_FOUND
+      Reading titles use a reading:<hash> key, with "& <reading key> <progress key>" rows for copies.
   g = gang location, asked to the game through its "ganglocationcleared" stat
   k = weapon kit, asked to the game through the story characters' inventories
   w = item only learnt from a tracker plugin's UDP feed or a save (none at the moment)
@@ -254,9 +255,52 @@ def save_garage_names(engine_dir):
     return items, weapons, operations
 
 
-# Game category of the magazines, books and comics (45 collectables, most of them without a known id)
+# Game category of the magazines, books and comics (45 collectibles in the game's count).
 READING_CATEGORY = "F00DFD81"
 READING_MAP_CATEGORY = "Magazine, Book, or Comic"
+
+
+def reading_groups(path, mapgenie, categories):
+    """The reviewed title and location of each MapGenie copy of a verified game title."""
+    pins = {f"mg:{m['id']}": m for m in mapgenie["markers"]
+            if categories[m["catId"]][1] == READING_MAP_CATEGORY}
+    groups, assigned, members = {}, set(), None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith("mg:"):
+            hex_id, source_key = line.split()
+            item_hash = int(hex_id, 16)
+            if len(hex_id) != 8 or not source_key.startswith("readable_") or item_hash in groups:
+                raise ValueError(f"Invalid or duplicate reading title: {line}")
+            members = groups[item_hash] = []
+            continue
+        key, title, location = line.split(" | ")
+        pin = pins.get(key)
+        if members is None or key in assigned or not pin or pin["title"] != title or not location or location not in pin["desc"]:
+            raise ValueError(f"Invalid or duplicate reading pin: {line}")
+        members.append(key)
+        assigned.add(key)
+    return groups, {key: pins[key]["title"] for key in sorted(pins.keys() - assigned)}
+
+
+def add_reading_rules(lines, groups):
+    """Replace position guesses for verified titles, keeping the other rules in order."""
+    remaining = dict(groups)
+    for index, line in enumerate(lines):
+        hex_id, kind, target, *_ = line.split()
+        if len(hex_id) != 8:
+            continue
+        item_hash = int(hex_id, 16)
+        if item_hash not in groups:
+            continue
+        if item_hash not in remaining or kind != "p" or target not in ("misc", "reading"):
+            raise ValueError(f"Conflicting reading mapping: {line}")
+        lines[index] = f"{item_hash:08X} c reading:{item_hash:08X}"
+        del remaining[item_hash]
+    lines.extend(f"{item_hash:08X} c reading:{item_hash:08X}" for item_hash in sorted(remaining))
+    lines.extend(f"& reading:{item_hash:08X} {key}"
+                 for item_hash, keys in sorted(groups.items()) for key in keys)
 
 
 def read_categories(path):
@@ -297,6 +341,10 @@ def category_counters(totals, item_category, lines, mapgenie, categories):
     out += ["@ reading mg:%d" % m["id"] for m in reading]
     for category, total in sorted(totals.items()):
         entries = known.get(category, [])
+        if category == READING_CATEGORY:
+            # The game counts titles. The fallback pool still needs every copy's location.
+            out.append(f"{category} n reading")
+            continue
         if not entries or total <= len(entries):
             continue
         kinds = {kind for kind, _target in entries}
@@ -342,6 +390,7 @@ def main():
     categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
     totals, item_categories = read_categories(Path(args.categories) if args.categories else DATA / "collectable_categories.txt")
     magazines = magazine_matches(DATA / "magazine_pins.txt", mapgenie, categories)
+    reading, ungrouped = reading_groups(DATA / "reading_pins.txt", mapgenie, categories)
     for hex_id, category in item_categories.items():
         if category == JASON_STYLE_CATEGORY and int(hex_id, 16) not in known:
             collectibles.append((int(hex_id, 16), "Unnamed collectible " + hex_id))
@@ -449,6 +498,12 @@ def main():
     per_category["race circuits"] = sum(1 for line in circuits if line.split()[1] == "v")
     per_category["safes, with their operation"] = len(safes)
 
+    add_reading_rules(lines, reading)
+    per_category["verified reading titles with pins"] = sum(bool(keys) for keys in reading.values())
+    per_category["grouped reading pins"] = sum(map(len, reading.values()))
+    for key, title in ungrouped.items():
+        print(f"Ungrouped reading pin {key}: {title}")
+
     if args.categories:
         counters = category_counters(totals, item_categories, lines, mapgenie, categories)
         lines += counters
@@ -458,7 +513,8 @@ def main():
         "# Generated by scripts/build_game_item_map.py. Game ids from Save Garage (NotHGM, GPL-3);",
         "# positions of doubloons and hoops from jeanropke's interactive map; unnamed ids of the 'misc' pool",
         "# listed by LootGoblinTracker (Matotoru). GPL-3: see game_items.LICENSE.md",
-        "# Direct style and tattoo magazine IDs from GTAVIMap: see magazine_pins.LICENSE.txt",
+        "# Reading titles, style and tattoo magazine IDs from GTAVIMap: see magazine_pins.LICENSE.txt",
+        "# Lines &: all MapGenie copies of the verified reading:<hash> title",
         "# Kind n: game category counter -> position pool (own research, scripts/data/collectable_categories.txt)",
         "# Kinds t/j: stunts (stat completionstate), m: meditation spots (stat 0xA74BEE3D), read by the mod (1.7)",
         "# Kinds r/q: robbery locations (stat robbed), r: exact marker, q: name used twice, by position (1.8)",

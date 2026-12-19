@@ -19,6 +19,8 @@ bool GameItemMap::load(const std::filesystem::path& path) {
     m_pools.clear();
     m_poolItems.clear();
     m_companions.clear();
+    m_readingGroups.clear();
+    m_readingByPin.clear();
     std::ifstream f(path);
     if (!f.is_open()) return false;
     std::string line;
@@ -36,6 +38,12 @@ bool GameItemMap::load(const std::filesystem::path& path) {
         }
         if (hashHex == "+") {  // "+ <progress key> <progress key ticked with it>"
             m_companions[kind].push_back(key);
+            continue;
+        }
+        if (hashHex == "&") {  // "& reading:<hash> <progress key>"
+            if (kind.starts_with("reading:") && key.starts_with("mg:") && m_readingByPin.emplace(key, kind).second) {
+                m_readingGroups[kind].push_back(key);
+            }
             continue;
         }
         if (hashHex.size() != 8 || kind.size() != 1) continue;
@@ -199,22 +207,40 @@ std::string statProbeGroup(const std::string& label) {
     return label.substr(0, dot);
 }
 
-void LearnedItems::load(const std::filesystem::path& path, BackgroundWriter* writer) {
+void LearnedItems::load(const std::filesystem::path& path, BackgroundWriter* writer, const GameItemMap* verified) {
     m_path = path;
     m_writer = writer;
     m_keys.clear();
     m_writable = readWholeFile(path, m_fileText) != FileRead::Locked;
     std::istringstream f(m_fileText);
-    std::string line;
+    std::string line, kept;
+    size_t conflicts = 0;
     while (std::getline(f, line)) {
-        if (line.empty() || line[0] == '#') continue;
         std::istringstream in(line);
         std::string hashHex, key;
-        if (!(in >> hashHex >> key) || hashHex.size() != 8) continue;
-        char* end = nullptr;
-        const unsigned long hash = std::strtoul(hashHex.c_str(), &end, 16);
-        if (end == nullptr || *end != '\0') continue;
-        m_keys.emplace(static_cast<uint32_t>(hash), key);
+        if (in >> hashHex >> key && hashHex.size() == 8) {
+            char* end = nullptr;
+            const auto hash = static_cast<uint32_t>(std::strtoul(hashHex.c_str(), &end, 16));
+            if (*end == '\0') {
+                const auto* item = verified ? verified->find(hash) : nullptr;
+                if (item && item->kind == 'c' && item->progressKey.starts_with("reading:") &&
+                    verified->readingKey(key) != item->progressKey) {
+                    ++conflicts;
+                    continue;
+                }
+                m_keys.emplace(hash, key);
+            }
+        }
+        kept += line;
+        if (!f.eof()) kept += '\n';
+    }
+    if (conflicts) {
+        vh::log("Game sync: dropped %zu learned reading mapping(s) that conflict with verified game IDs", conflicts);
+        m_fileText = std::move(kept);
+        if (m_writable) {
+            if (m_writer) m_writer->submit(m_path, m_fileText);
+            else writeWholeFile(m_path, m_fileText);
+        }
     }
 }
 
@@ -318,8 +344,9 @@ MarkerAnswers GameSyncResolver::snapshot(const GameItemMap& map, const GameAnswe
             if (!key || !pool || std::find(pool->begin(), pool->end(), *key) == pool->end()) continue;
             // A second ID may have been learnt for the same marker. A failed
             // read of either ID prevents clearing it on the other's negative.
-            if (answered) markers.try_emplace(*key, false);
-            else unanswered.insert(*key);
+            const auto& target = map.readingKey(*key);
+            if (answered) markers.try_emplace(target, false);
+            else unanswered.insert(target);
         } else if (item.kind != 'n' && !isCounterKind(item.kind)) {
             if (answered) markers.try_emplace(item.progressKey, false);
             else unanswered.insert(item.progressKey);

@@ -523,20 +523,19 @@ void OverlayWindow::threadMain() {
     double dupeOffsetX = m_state.cfg.offsetWx, dupeOffsetY = m_state.cfg.offsetWy;
 
     m_state.data.applyMarkerLanguage(m_state.baseDir / "data", m_state.cfg.uiLanguage);
-    auto items = std::make_shared<GameItemMap>();
-    const bool hasGameItems = items->load(m_state.baseDir / "data" / "game_items.txt");
+    const auto& items = m_state.data.gameItems();
     const GameItemMap& gameItems = *items;
+    const bool hasGameItems = !gameItems.items().empty();
     if (m_bridge) m_bridge->gameSyncEnabled.store(m_state.cfg.gameSync, std::memory_order_relaxed);
     LearnedItems learnedItems;
     constexpr double kLearnMaxDist = 25.0;  // a farther match ticks the marker but is not remembered
-    learnedItems.load(m_state.baseDir / "learned_items.txt", &writer);
+    learnedItems.load(m_state.baseDir / "learned_items.txt", &writer, &gameItems);
     vh::log("Game sync: %zu known items, %zu learnt by position, %s", gameItems.items().size(),
             learnedItems.size(), m_state.cfg.gameSync ? "enabled" : "disabled in settings");
     std::vector<uint32_t> foundHashes;
     std::vector<std::string> foundKeys;
     GameSyncResolver gameSyncResolver;
     std::vector<SharedBridge::FoundAt> foundAt;
-    int positionMarked = 0;
     bool pinsDirty = true;
     uint64_t seenGameLoads = 0, gameLoads = 0, seenCollected = 0, seenFilters = 0, seenConfig = 0;
     std::vector<MapDataStore::NearbyMarker> pinCandidates;
@@ -779,6 +778,7 @@ void OverlayWindow::threadMain() {
             if ((!foundHashes.empty() || !foundAt.empty()) && hasGameItems && m_state.cfg.gameSync) {
                 foundKeys.clear();
                 gameSyncResolver.resolve(gameItems, foundHashes, foundKeys, &learnedItems);
+                int added = m_state.data.markCollectedKeys(foundKeys, false);
                 // Items with no name on the map: their learnt marker, else the nearest uncollected
                 // marker of their pool, learnt when it is close enough to be trusted
                 for (const auto& at : foundAt) {
@@ -791,7 +791,7 @@ void OverlayWindow::threadMain() {
                         const std::string towed = m_state.data.nearestKeyAlong(*pool, at.trail, at.wx, at.wy, reach.fromPlayer, reach.fromPath, &away);
                         vh::log("Game sync: %s counted by the game at (%.0f, %.0f): %s, %.0f m from the path",
                                 item->progressKey.c_str(), at.wx, at.wy, towed.empty() ? "no marker near" : towed.c_str(), away);
-                        if (!towed.empty()) positionMarked += m_state.data.markCollectedKeys({towed}, false);
+                        if (!towed.empty()) added += m_state.data.markCollectedKeys({towed}, false);
                         continue;
                     }
                     if (isPoolKind(item->kind)) {
@@ -800,7 +800,7 @@ void OverlayWindow::threadMain() {
                         if (!known.empty()) {
                             vh::log("Game sync: %08X (%s) found, %zu marker(s) from its learnt id or a complete pool (%s)",
                                     at.hash, item->progressKey.c_str(), known.size(), known.front().c_str());
-                            positionMarked += m_state.data.markCollectedKeys(known, false);
+                            added += m_state.data.markCollectedKeys(known, false);
                             continue;
                         }
                     }
@@ -821,11 +821,8 @@ void OverlayWindow::threadMain() {
                         vh::log("Game sync: %08X -> %s learnt (learned_items.txt)", at.hash, key.c_str());
                     }
                     // Marked one at a time so that two pickups in a row cannot take the same marker.
-                    foundKeys.push_back(key);
-                    positionMarked += m_state.data.markCollectedKeys({key}, false);
+                    added += m_state.data.markCollectedKeys({key}, false);
                 }
-                const int added = m_state.data.markCollectedKeys(foundKeys, false) + positionMarked;
-                positionMarked = 0;
                 if (added > 0) {
                     m_state.data.saveProgress();
                     vh::log("Game sync: %d marker(s) marked as collected from the game", added);

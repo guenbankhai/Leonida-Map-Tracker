@@ -248,7 +248,7 @@ def lab_lines(mapgenie):
         "@ lab mg:%d" % m["id"] for m in mapgenie["markers"] if categories[m["catId"]] == "Kitty Litter Lab"]
 
 
-def load_item_table(path):
+def load_item_table(path, reading=None):
     """data/game_items.txt -> ({hash: (kind, key or set/pool name)}, {set: [keys]}, {set: [member hashes]})."""
     from pathlib import Path
     items, sets, set_members = {}, collections.defaultdict(list), collections.defaultdict(list)
@@ -258,6 +258,9 @@ def load_item_table(path):
             continue
         if parts[0] == "=":
             sets[parts[1]].append(parts[2])
+        elif parts[0] == "&":
+            if reading is not None:
+                reading.setdefault(parts[1], []).append(parts[2])
         elif parts[0] not in ("@", "+"):
             items[int(parts[0], 16)] = (parts[1], parts[2])
             if parts[1] == "s":

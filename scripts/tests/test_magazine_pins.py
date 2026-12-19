@@ -7,7 +7,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_game_item_map import DATA, JASON_STYLE_CATEGORY, magazine_matches, pool_route, read_categories
+from build_game_item_map import (
+    DATA, JASON_STYLE_CATEGORY, READING_MAP_CATEGORY, magazine_matches, pool_route, read_categories, reading_groups,
+)
+from game_item_rules import load_item_table
 
 
 class MagazinePinsTest(unittest.TestCase):
@@ -31,11 +34,26 @@ class MagazinePinsTest(unittest.TestCase):
         rows = (game_data / "game_items.txt").read_text(encoding="ascii").splitlines()
         by_hash = collections.defaultdict(list)
         for row in rows:
-            if row and not row.startswith(("#", "@", "=", "+")):
+            if row and not row.startswith(("#", "@", "=", "+", "&")):
                 hex_id, kind, key, *_ = row.split()
                 by_hash[int(hex_id, 16)].append((kind, key))
         for item_hash, (_, key) in matches.items():
             self.assertEqual(by_hash[item_hash], [("c", key)], f"{item_hash:08X}")
+
+    def test_reading_groups_cover_only_reading_pins(self):
+        game_data = ROOT / "assets" / "data"
+        mapgenie = json.loads((game_data / "mapgenie.json").read_text(encoding="utf-8"))
+        categories = {c["id"]: (g["name"], c["name"]) for g in mapgenie["groups"] for c in g["categories"]}
+        expected, ungrouped = reading_groups(DATA / "reading_pins.txt", mapgenie, categories)
+        reading = {}
+        items, _, _ = load_item_table(game_data / "game_items.txt", reading)
+        self.assertEqual(ungrouped, {})
+        self.assertEqual(reading, {f"reading:{h:08X}": keys for h, keys in expected.items() if keys})
+        self.assertEqual(collections.Counter(map(len, reading.values())), {1: 6, 2: 7, 3: 4, 4: 7})
+        self.assertEqual({key for keys in reading.values() for key in keys},
+                         {f"mg:{m['id']}" for m in mapgenie["markers"] if categories[m["catId"]][1] == READING_MAP_CATEGORY})
+        for item_hash in expected:
+            self.assertEqual(items[item_hash], ("c", f"reading:{item_hash:08X}"))
 
 
 if __name__ == "__main__":

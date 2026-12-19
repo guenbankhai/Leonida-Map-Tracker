@@ -1,0 +1,119 @@
+# Verified GTAVIMap title hash and one source placement key, followed by reviewed MapGenie copies.
+# Each copy lists its exact title and a location description fragment for the build to check.
+# MapGenie copies without a corresponding placement in GTAVIMap share the hash of the same title.
+# Titles without MapGenie pins are still scanned, so their reads do not trigger a proximity match.
+# See assets/data/magazine_pins.LICENSE.txt.
+
+01832C64 readable_ashes_of_glory_06
+mg:1101563 | Ashes of Glory | dresser in the bedroom
+mg:1115607 | Ashes of Glory | La Perle district
+mg:1115612 | Ashes of Glory | lobby of the industrial building
+
+05063356 readable_foiled_02
+mg:1091839 | Foiled 1 | folding chair against a shed
+mg:1091840 | Foiled 2 | large yellow house on Grace Ave
+mg:1102853 | Foiled | south of County Road 62
+
+082AEF7E readable_11_59_02
+mg:1091827 | 11:59 1 | Dawson Dam
+mg:1091828 | 11:59 2 | backwall of the garage
+
+1740A366 readable_drive_shaft_02
+mg:1091832 | Drive Shaft 2 | garage of a large villa on Neptune Cir
+mg:1091833 | Drive Shaft 1 | yellow shipping container
+mg:1091834 | Drive Shaft 3 | Dolos Exotic Car Rental
+mg:1102842 | DriveShaft | Xero gas station
+
+224543AF readable_rx_men_01
+mg:1102847 | RX-MEN | convenience store in northern Key Lento
+
+34C31CDA readable_endowed_01
+mg:1091841 | Endowed 1 | top floor room
+mg:1091842 | Endowed 2 | white villa on the lake
+mg:1091843 | Endowed 3 | northern edge of the Leaf Links
+
+366BA856 readable_cowboys_prayer_05
+mg:1102850 | The Cowboy's Prayer Is To Die Young | Brian's office
+mg:1102854 | The Cowboy's Prayer Is To Die Young | lobby of the Grayson Motel
+
+4354F2A1 readable_special_friends_force_01
+mg:1102844 | Special Friends Force | convenience store in eastern Hamlet
+
+4B05CAAD readable_off_the_hook_01
+mg:1091821 | Off the Hook 1 | workbench inside the small shed
+mg:1091822 | Off the Hook 2 | Surfside Dr
+mg:1091823 | Off the Hook 3 | Washburn Ave
+mg:1102848 | Off the Hook | convenience store in northern Key Lento
+
+5DE029F9 readable_ratface_01
+
+5FF750E5 readable_lights_camera_03
+mg:1102851 | Lights, Camera, Affirmative Action | bedroom of the trailer home in southwest Balsero
+
+6E69F5F0 readable_remote_strike_04
+mg:1102849 | Remote Strike: A Modern Military Memoir | porch of the Moorings Restaurant
+mg:1102855 | Remote Strike: A Modern Military Memoir | Woodland Whisper
+
+71722012 readable_deep_space_05
+mg:1101564 | Dicked Down in Deep Space | bedroom of a red mobile home
+mg:1115608 | Dicked Down in Deep Space | east side of the Little Cuba district
+mg:1115609 | Dicked Down in Deep Space | locked trailer
+mg:1115611 | Dicked Down in Deep Space | round wicker table
+
+73CF7B3A readable_law_leonida_01
+
+84C90081 readable_bombazo_01
+mg:1091844 | ¡Bombazo! 1 | orange apartment complex
+mg:1091845 | ¡Bombazo! 2 | red apartment complex
+mg:1091846 | ¡Bombazo! 3 | Caledonia Blvd
+mg:1102846 | ¡Bombazo! | convenience store in eastern Hamlet
+
+8BFD8FEF readable_peche_01
+mg:1091835 | Pêche 1 | detached garage full of mannequins
+mg:1091836 | Pêche 2 | party house on Dolphin Dr
+mg:1091837 | Pêche 3 | Cougar's Cave
+mg:1102843 | Pêche | Xero gas station
+
+970DEBE3 readable_orca_04
+mg:1101561 | Orca - A Whole Different Animal | rectangular table below the window
+
+9BC2E95D readable_body_copy_01
+mg:1091829 | Body Copy 1 | upper patio
+mg:1091830 | Body Copy 2 | Zenith gym
+mg:1091831 | Body Copy 3 | Fuel Stop kiosk
+mg:1102845 | Body Copy | convenience store in eastern Hamlet
+
+B472752C readable_wizard_wang_04
+mg:1101566 | Children of Wizard Wang | counter in the snack shop
+
+B62AEACF readable_johnsons_01
+
+B99AE042 readable_trigger_happy_01
+mg:1091824 | Trigger Happy 1 | modular house in the logging camp
+mg:1091825 | Trigger Happy 2 | Sunset Dr
+mg:1091826 | Trigger Happy 3 | red and white mobile home
+mg:1102852 | Trigger Happy | south of County Road 62
+
+BDDB04F2 readable_help_me_help_you_04
+mg:1101565 | Help Me Help You Help Me: The Pyramid of Success | reception area of the Starlet Motel
+mg:1115613 | Help Me Help You Help Me: The Pyramid of Success | dining room of the locked house
+
+DBBB16B1 readable_high_rollerz_01
+mg:1091847 | High Rollerz 1 | lifeguard counter
+mg:1091848 | High Rollerz 2 | Lotus Two
+mg:1091849 | High Rollerz 3 | recording studios
+
+DCDA07AA readable_two_pricks_03
+mg:1101567 | Two Pricks in the Bush | living room of Boobie's VC Heights Apartment
+mg:1101569 | Two Pricks in the Bush | glass table in the backyard
+
+F0FAD292 readable_manly_gaze_01
+mg:1091838 | Manly Gaze | Red Apple Orchard
+
+F117FC1A readable_passion_bc_01
+mg:1101568 | PASSION B.C. | bathroom with the big bathtub
+mg:1115610 | PASSION B.C. | Tiki Touchdown outdoor bar
+
+F23C4E7E readable_lethal_by_design_05
+mg:1101562 | Lethal by Design | glass table in the living room
+mg:1101570 | Lethal by Design | Raul's hideout

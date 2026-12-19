@@ -1,4 +1,4 @@
-Licence of the magazine mappings in game_items.txt and scripts/data/magazine_pins.txt
+Licence of the magazine mappings in game_items.txt and scripts/data/{magazine_pins,reading_pins}.txt
 
 - GTAVIMap by jeanropke, https://jeanropke.github.io/GTAVIMap/
   supplies the per-item game hashes and marker keys (the map's published
@@ -11,4 +11,8 @@ Licence of the magazine mappings in game_items.txt and scripts/data/magazine_pin
 - This project paired the source keys with MapGenie pins using unlock names
   or the location context from the layer hints and screenshots. The layer
   XYZ was used to cross-check the joins against the MapGenie coordinates.
+- The reading-title hashes come from the native_reading_collectibles layer
+  of native-magazine-collections.json and its entries in the save index.
+  MapGenie copies are joined by title and checked against their location
+  descriptions, including copies at locations absent from the GTAVIMap layer.
 - The generated table is distributed as described in game_items.LICENSE.md.

@@ -1478,6 +1478,11 @@ int main(int argc, char** argv) {
                 ++resolved;
                 continue;
             }
+            if (item.progressKey.starts_with("reading:")) {
+                CHECK(item.kind == 'c');
+                ++resolved;
+                continue;
+            }
             bool known = false;
             for (const auto& m : st.data.mapgenie.markers) {
                 if (m.progressKey == item.progressKey) { known = true; break; }
@@ -1709,9 +1714,7 @@ int main(int argc, char** argv) {
             lmap::GameSyncResolver plain;
             plain.resolve(items, {poolHash}, none);
             CHECK(poolHash != 0 && none.empty());
-            // Category counters (kind 'n'): the reading category points at the reading markers
-            // (one per title of the 45 the game counts, so it can never be reported complete;
-            // a counter reported without a position is tested below)
+            // Reading counter proximity uses the locations of all copies.
             const lmap::GameItem* reading = items.find(0xF00DFD81u);
             CHECK(reading != nullptr && reading->kind == 'n' && reading->progressKey == "reading");
             CHECK(items.pool("reading") != nullptr && items.pool("reading")->size() == 60);
@@ -2106,6 +2109,85 @@ int main(int argc, char** argv) {
         }
 
         std::printf("[PASS] Game sync: %zu game items resolve to markers, add-only marking\n", items.items().size());
+    }
+
+    {
+        namespace fs = std::filesystem;
+        const auto folder = fs::temp_directory_path() / ("blipmap_reading_" + std::to_string(GetCurrentProcessId()));
+        fs::create_directories(folder / "data");
+        for (const auto* file : {"mapgenie.json", "game_items.txt"}) {
+            fs::copy_file(assetsDir / "data" / file, folder / "data" / file, fs::copy_options::overwrite_existing);
+        }
+        const auto progressFile = folder / "progress.json";
+        const auto learnedFile = folder / "learned_items.txt";
+        constexpr uint32_t ashes = 0x01832C64u, orca = 0x970DEBE3u, lethal = 0xF23C4E7Eu;
+        const std::string partial = R"({"collected":["mg:1102848","mg:1099445"]})";
+        CHECK(lmap::writeWholeFile(progressFile, partial));
+        CHECK(lmap::writeWholeFile(learnedFile, "# comment\r\n01832C64 mg:1091829\r\n"
+                                               "970DEBE3 mg:1091821\r\nF23C4E7E mg:1101562\r\n"));
+        auto data = std::make_unique<lmap::MapDataStore>();
+        lmap::LearnedItems learned;
+        {
+            lmap::BackgroundWriter writer;
+            data->writer = &writer;
+            CHECK(data->loadAll(folder));
+            learned.load(learnedFile, &writer, data->gameItems().get());
+            data->writer = nullptr;
+        }
+        CHECK(learned.size() == 1 && learned.find(lethal) && !learned.find(ashes) && !learned.find(orca));
+        std::string text;
+        CHECK(lmap::readWholeFile(learnedFile, text) == lmap::FileRead::Read);
+        CHECK(text == "# comment\r\nF23C4E7E mg:1101562\r\n");
+        lmap::ProgressStore saved;
+        CHECK(saved.load(progressFile, 0) == lmap::ProgressLoad::Read && saved.collected == data->progress.collected);
+        CHECK(saved.collected.size() == 5);
+        CHECK(lmap::readWholeFile(lmap::withSuffix(progressFile, L".bak"), text) == lmap::FileRead::Read);
+        CHECK(text == partial);
+
+        const auto& items = *data->gameItems();
+        const auto& offTheHook = *items.readingCopies("mg:1102848");
+        CHECK(offTheHook.size() == 4);
+        const auto markerRef = [&](const std::string& key) -> lmap::MarkerRef {
+            const auto& markers = data->mapgenie.markers;
+            const auto it = std::find_if(markers.begin(), markers.end(), [&](const auto& m) { return m.progressKey == key; });
+            return it == markers.end() ? lmap::MarkerRef{} : lmap::MarkerRef{static_cast<int>(it - markers.begin())};
+        };
+        const auto allCopies = [&](bool value) {
+            return std::all_of(offTheHook.begin(), offTheHook.end(), [&](const auto& key) {
+                return data->progress.isCollected(key) == value && data->isCollected(markerRef(key)) == value;
+            });
+        };
+        const auto ref = markerRef("mg:1091822");
+        CHECK(allCopies(true) && data->getCategory(ref)->collectedCount == 4);
+        CHECK(!data->toggleCollected(ref) && allCopies(false));
+        CHECK(data->getCategory(ref)->collectedCount == 0);
+        CHECK(data->toggleCollected(ref) && allCopies(true));
+        CHECK(!data->toggleCollected(ref) && allCopies(false));
+        // The same single marker key comes from proximity, a learned match or a completed set.
+        CHECK(data->markCollectedKeys({"mg:1091823"}, false) == 4 && allCopies(true));
+        CHECK(data->markCollectedKeys({"mg:1102848"}, false) == 0);
+
+        lmap::GameSyncResolver resolver;
+        std::vector<std::string> keys;
+        resolver.resolve(items, {ashes, orca}, keys, &learned);
+        CHECK(data->markCollectedKeys(keys, false) == 4);
+        CHECK(data->progress.isCollected("mg:1115607") && data->progress.isCollected("mg:1101561"));
+        CHECK(!data->progress.isCollected("mg:1091829"));
+        CHECK(data->progress.isCollected("mg:1099445") && !data->progress.isCollected("mg:1099444"));
+
+        data->applyGameSnapshot(resolver.snapshot(items, {{lethal, true}}, learned), false);
+        CHECK(data->progress.isCollected("mg:1101562") && data->progress.isCollected("mg:1101570"));
+        data->applyGameSnapshot(resolver.snapshot(items, {{lethal, false}}, learned), false);
+        CHECK(!data->progress.isCollected("mg:1101562") && !data->progress.isCollected("mg:1101570"));
+        CHECK(allCopies(true));  // missing evidence
+        constexpr uint32_t offHash = 0x4B05CAADu;
+        const auto negative = resolver.snapshot(items, {{offHash, false}}, learned);
+        data->applyGameSnapshot(negative, false);
+        CHECK(allCopies(true));  // zero-burst guard
+        data->applyGameSnapshot(negative, true);
+        CHECK(allCopies(false));
+        fs::remove_all(folder);
+        std::printf("[PASS] Reading copies: progress migration, manual toggles, verified IDs and resync\n");
     }
 
     {

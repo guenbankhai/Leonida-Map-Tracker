@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -122,6 +123,7 @@ public:
     std::filesystem::path filtersPath;  // baseDir/filters.txt, the categories shown on the map
 
     bool loadAll(const std::filesystem::path& baseDir);
+    const auto& gameItems() const { return m_gameItems; }
     // Game pins: "<MapGenie category id> <mode 0..2>" per line. Returns the categories given a mode.
     int loadPinModes(const std::filesystem::path& path);
     // Category filters of both sources, one line "<source>\t<0|1>\t<group>\t<category>" (UTF-8,
@@ -196,6 +198,7 @@ private:
     int m_saveFailures = 0;
     bool m_filtersLocked = false;
     std::vector<std::string> m_otherFilterRows;
+    std::shared_ptr<const GameItemMap> m_gameItems;
     std::unordered_map<std::string, MarkerRef> m_keyIndex;  // built on first use
     struct DiveTreasure {
         MarkerRef child;
@@ -203,6 +206,9 @@ private:
     };
     std::unordered_map<int, std::vector<DiveTreasure>> m_diveTreasures;
     void loadDiveTreasures(const std::filesystem::path& path);
+    int migrateReadingProgress();
+    int setCollectedKey(const std::string& key, bool value);
+    bool setCollectedPin(const std::string& key, bool value);
     void ensureKeyIndex();
 };
 

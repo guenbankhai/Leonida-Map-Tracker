@@ -352,8 +352,11 @@ int MapDataStore::loadPinModes(const std::filesystem::path& path) {
 }
 
 bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
+    auto items = std::make_shared<GameItemMap>();
+    items->load(baseDir / "data" / "game_items.txt");
+    m_gameItems = std::move(items);
     progressPath = baseDir / "progress.json";
-    const ProgressLoad read = progress.load(progressPath, 3000, writer);
+    const ProgressLoad read = progress.load(progressPath, 3000, writer, false);
     if (read == ProgressLoad::Damaged) {
         progressNotice = progress.collected.empty() ? ProgressNotice::Lost : ProgressNotice::Recovered;
         progressRecovered = static_cast<int>(progress.collected.size());
@@ -362,6 +365,12 @@ bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
         m_progressUnsaved = true;  // read, then saved, as soon as it can be
         vh::log("Progress: progress.json is held by another program, nothing is written over it");
     }
+    const int migrated = migrateReadingProgress();
+    if (read == ProgressLoad::Damaged && !writer && !progress.collected.empty()) {
+        writeWholeFile(progressPath, progress.text());  // keep the good backup
+    } else if (migrated || (read == ProgressLoad::Damaged && !progress.collected.empty())) {
+        saveProgress();
+    }
     const bool loaded = mapgenie.loadFromJson(baseDir / "data" / "mapgenie.json", progress);
     m_keyIndex.clear();
     loadDiveTreasures(baseDir / "data" / "dive_treasures.txt");
@@ -369,6 +378,16 @@ bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     filtersPath = baseDir / "filters.txt";
     if (loadFilters(filtersPath)) vh::log("Filters restored from filters.txt");
     return loaded;
+}
+
+int MapDataStore::migrateReadingProgress() {
+    if (!m_gameItems) return 0;
+    int added = 0;
+    for (const auto& [title, keys] : m_gameItems->readingGroups()) {
+        if (std::none_of(keys.begin(), keys.end(), [&](const auto& key) { return progress.isCollected(key); })) continue;
+        for (const auto& key : keys) added += progress.applyGameTick(key, true);
+    }
+    return added;
 }
 
 void MapDataStore::loadDiveTreasures(const std::filesystem::path& path) {
@@ -507,31 +526,26 @@ bool MapDataStore::applyMarkerLanguage(const std::filesystem::path& dataDir, con
 bool MapDataStore::toggleCollected(const MarkerRef& ref) {
     const Marker* m = getMarker(ref);
     if (!m) return false;
-    bool nowCollected = progress.toggle(m->progressKey);
-    ++collectedRevision;
-    auto& ds = mapgenie;
-    if (ref.index >= 0 && ref.index < static_cast<int>(ds.markers.size())) {
-        ds.markers[ref.index].collectedCached = nowCollected;
-    }
-    if (m->catIndex >= 0 && m->catIndex < static_cast<int>(ds.categories.size())) {
-        ds.categories[m->catIndex].collectedCount += nowCollected ? 1 : -1;
-        if (ds.categories[m->catIndex].collectedCount < 0) ds.categories[m->catIndex].collectedCount = 0;
-    }
+    const bool nowCollected = !progress.isCollected(m->progressKey);
+    ensureKeyIndex();
+    if (setCollectedKey(m->progressKey, nowCollected)) ++collectedRevision;
     saveProgress();
     return nowCollected;
 }
 
 bool MapDataStore::saveProgress(int tries) {
     std::lock_guard<std::mutex> lk(m_saveMtx);
-    const bool saved = writer ? progress.mergeBeforeSave(progressPath, writer) &&
-        writer->submit(progressPath, progress.text(), true, [](const std::string& disk) {
-            std::unordered_set<std::string> keys;
-            return ProgressStore::parse(disk, keys);
-        }) : progress.save(progressPath, tries);
+    const bool ready = progress.mergeBeforeSave(progressPath, writer);
     if (progress.takeMerged()) {
+        migrateReadingProgress();
         ++collectedRevision;
         mapgenie.recountCollected(progress);
     }
+    const bool saved = ready && (writer ?
+        writer->submit(progressPath, progress.text(), true, [](const std::string& disk) {
+            std::unordered_set<std::string> keys;
+            return ProgressStore::parse(disk, keys);
+        }) : progress.save(progressPath, tries));
     if (saved && m_saveFailures > 0) vh::log("Progress: saved again");
     if (!saved && m_saveFailures == 0) vh::log("Progress: progress.json could not be written, tried again every few seconds");
     m_saveFailures = saved ? 0 : m_saveFailures + 1;
@@ -675,11 +689,20 @@ void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers, bool confirme
     ensureKeyIndex();
     // Include the real on-disk progress in the decision when the initial read used a backup.
     const bool progressReady = progress.mergeBeforeSave(progressPath, writer);
+    MarkerAnswers pins;
+    pins.reserve(answers.size());
+    for (const auto& [key, value] : answers) {
+        if (const auto* copies = m_gameItems ? m_gameItems->readingCopies(key) : nullptr) {
+            for (const auto& copy : *copies) pins[copy] |= value;
+        } else {
+            pins[key] |= value;
+        }
+    }
     struct CategoryReads { size_t losses = 0; bool positive = false; };
     std::unordered_map<int, CategoryReads> categories;
     size_t losses = 0;
     if (!confirmedSwitch) {
-        for (const auto& [key, value] : answers) {
+        for (const auto& [key, value] : pins) {
             const auto marker = m_keyIndex.find(key);
             if (marker == m_keyIndex.end()) continue;
             auto& category = categories[mapgenie.markers[marker->second.index].catIndex];
@@ -702,7 +725,7 @@ void MapDataStore::applyGameSnapshot(const MarkerAnswers& answers, bool confirme
         }
     }
     bool changed = false;
-    for (const auto& [key, value] : answers) {
+    for (const auto& [key, value] : pins) {
         const auto marker = m_keyIndex.find(key);
         if (marker == m_keyIndex.end()) continue;
         if (!value) {
@@ -725,23 +748,34 @@ int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool s
     if (keys.empty()) return 0;
     ensureKeyIndex();
     int added = 0;
-    for (const auto& key : keys) {
-        auto it = m_keyIndex.find(key);
-        if (it == m_keyIndex.end() || mapgenie.markers[it->second.index].collectedCached) continue;
-        progress.collected.insert(key);
-        auto& ds = mapgenie;
-        ds.markers[it->second.index].collectedCached = true;
-        const int catIndex = ds.markers[it->second.index].catIndex;
-        if (catIndex >= 0 && catIndex < static_cast<int>(ds.categories.size())) {
-            ds.categories[catIndex].collectedCount++;
-        }
-        ++added;
-    }
+    for (const auto& key : keys) added += setCollectedKey(key, true);
     if (added > 0) {
         ++collectedRevision;
         if (saveToDisk) saveProgress();
     }
     return added;
+}
+
+int MapDataStore::setCollectedKey(const std::string& key, bool value) {
+    const auto* copies = m_gameItems ? m_gameItems->readingCopies(key) : nullptr;
+    if (!copies) return setCollectedPin(key, value);
+    int changed = 0;
+    for (const auto& copy : *copies) changed += setCollectedPin(copy, value);
+    return changed;
+}
+
+bool MapDataStore::setCollectedPin(const std::string& key, bool value) {
+    const auto it = m_keyIndex.find(key);
+    if (it == m_keyIndex.end()) return false;
+    progress.applyGameTick(key, value);
+    auto& marker = mapgenie.markers[it->second.index];
+    if (marker.collectedCached == value) return false;
+    marker.collectedCached = value;
+    if (marker.catIndex >= 0 && marker.catIndex < static_cast<int>(mapgenie.categories.size())) {
+        auto& count = mapgenie.categories[marker.catIndex].collectedCount;
+        count = std::max(0, count + (value ? 1 : -1));
+    }
+    return true;
 }
 
 bool MapDataStore::isCollected(const MarkerRef& ref) const {
