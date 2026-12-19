@@ -1034,6 +1034,7 @@ int main(int argc, char** argv) {
         const auto stockTypes = lmap::loadGameBlipTypes(reviewedTypes, mg);
         CHECK(stockTypes[0].at(0x66DB6F9Du) == 29041);
         CHECK(stockTypes[0].at(0x6A226E4Eu) == 29033 && stockTypes[0].at(0x5EB74940u) == 29055);
+        CHECK(!stockTypes[0].contains(0x682549AAu));
         CHECK(!stockTypes[1].contains(0x9386A142u) && !stockTypes[2].contains(0x7FEC961Bu));
         std::istringstream proposals("# Synthetic mappings for all modes\nA0 29041\nA1 29114\nA2 29019\nA3 -1\n");
         const auto proposedTypes = lmap::loadGameBlipTypes(proposals, mg);

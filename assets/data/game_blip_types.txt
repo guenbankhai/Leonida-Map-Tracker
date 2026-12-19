@@ -1,13 +1,13 @@
 # Stock sprite hash and MapGenie category ID. The category supplies the pin mode.
 # The Rusty Anchor (5EB74940) and Gas Station (6A226E4E) label places, even when
 # the nearest MapGenie pin is a collectible card. 9386A142 is a safehouse sprite.
+# 682549AA is the generic vehicle sprite, also seen near a basketball hoop.
 31E11456 29046
 48B01986 29051
 5EB74940 29055
 647E18D2 29133
 65FAEDAD 29047
 66DB6F9D 29041
-682549AA 29011
 6A226E4E 29033
 72D47255 29027
 7602FCD1 29055
