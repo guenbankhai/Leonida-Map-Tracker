@@ -2454,11 +2454,26 @@ int main(int argc, char** argv) {
             input.onLButtonDown(st, bridge, st.listRect.left + 10.0f, y);
             return true;
         };
-        CHECK(std::any_of(st.menuRows.begin(), st.menuRows.end(), [](const auto& row) {
-            return row.settingId == lmap::SET_PROGRESS_RESET;
-        }));
         CHECK(clickSetting(lmap::SET_RESYNC));
         CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending && bridge.resync.start(st.nativeMap.active) == lmap::ResyncKind::None);
+
+        namespace fs = std::filesystem;
+        const auto resetDir = fs::temp_directory_path() / ("blipmap_reset_click_" + std::to_string(GetCurrentProcessId()));
+        CHECK(fs::create_directory(resetDir));
+        const auto oldProgressPath = st.data.progressPath;
+        const auto oldProgress = st.data.progress;
+        st.data.progressPath = resetDir / "progress.json";
+        CHECK(lmap::writeWholeFile(st.data.progressPath, R"({"collected":["mg:1099442"]})"));
+        CHECK(st.data.progress.load(st.data.progressPath, 0) == lmap::ProgressLoad::Read);
+        CHECK(st.data.progress.isCollected("mg:1099442"));
+        CHECK(clickSetting(lmap::SET_PROGRESS_RESET) && st.data.progress.collected.empty());
+        CHECK(bridge.resync.status(0) == lmap::ResyncStatus::Pending);
+        CHECK(bridge.resync.start(st.nativeMap.active) == lmap::ResyncKind::None);
+        CHECK(bridge.resync.start(false) == lmap::ResyncKind::ProgressReset);
+        st.data.progressPath = oldProgressPath;
+        st.data.progress = oldProgress;
+        st.data.mapgenie.recountCollected(st.data.progress);
+        fs::remove_all(resetDir);
         const bool syncBefore = st.cfg.gameSync;
         CHECK(clickSetting(lmap::SET_GAME_SYNC) && st.cfg.gameSync != syncBefore);
         CHECK(bridge.gameSyncEnabled.load() == st.cfg.gameSync);

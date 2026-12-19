@@ -1249,7 +1249,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             if (m_state.menuOpen && m_bridge) {
                 const float x = pxToDip(GET_X_LPARAM(lParam)), y = pxToDip(GET_Y_LPARAM(lParam));
                 m_redraw.reset();
-                m_input.onLButtonDown(m_state, *m_bridge, x, y, m_hwnd);
+                m_input.onLButtonDown(m_state, *m_bridge, x, y);
                 if (m_input.draggingPanel()) SetCapture(hwnd);
                 return 0;
             }

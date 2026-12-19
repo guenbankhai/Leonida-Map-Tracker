@@ -74,15 +74,15 @@ public:
 
     // Win32 handlers (active while Control Menu is open)
     void onMouseMove(OverlayAppState& st, float x, float y);
-    void onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y, HWND owner = nullptr);
+    void onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y);
     void onLButtonUp(OverlayAppState& st);
     bool draggingPanel() const { return m_draggedPanel != DraggedPanel::None; }
     void onMouseWheel(OverlayAppState& st, float x, float y, int delta);
     void onKeyDown(OverlayAppState& st, WPARAM vk);
 
 private:
-    void executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId, HWND owner);
-    void activateMenuRow(OverlayAppState& st, SharedBridge& bridge, int rowIdx, bool toggleGroupBox, HWND owner);
+    void executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId);
+    void activateMenuRow(OverlayAppState& st, SharedBridge& bridge, int rowIdx, bool toggleGroupBox);
     void nudgeSyncDelay(OverlayAppState& st, int steps);
     void performQuickCollect(OverlayAppState& st);
     void performTeleport(OverlayAppState& st, SharedBridge& bridge, MarkerRef target);

@@ -112,7 +112,7 @@ void InputController::performTeleport(OverlayAppState& st, SharedBridge& bridge,
     }
 }
 
-void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId, HWND owner) {
+void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, int btnId) {
     if (btnId >= BTN_PIN_MODE_0 && btnId < BTN_PIN_MODE_0 + Config::kPinModes) {
         st.cfg.pinMode = btnId - BTN_PIN_MODE_0;
         st.settingsShown = false;
@@ -184,11 +184,8 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, i
             bridge.resync.request();
             break;
         case SET_PROGRESS_RESET:
-            if (MessageBoxW(owner, tr(st, "ui.progress_reset_warning"), tr(st, "ui.progress_reset"),
-                            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
-                if (st.data.resetProgress()) bridge.requestProgressReset();
-                else vh::notify(MapDataStore::wideToUtf8(tr(st, "ui.progress_reset_failed")));
-            }
+            if (st.data.resetProgress()) bridge.requestProgressReset();
+            else vh::notify(MapDataStore::wideToUtf8(tr(st, "ui.progress_reset_failed")));
             break;
         case SET_KEYS_RESET:
             st.cfg.resetKeys();
@@ -238,7 +235,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, i
 }
 
 void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
-                                      int rowIdx, bool toggleGroupBox, HWND owner) {
+                                      int rowIdx, bool toggleGroupBox) {
     if (rowIdx < 0 || rowIdx >= static_cast<int>(st.menuRows.size())) return;
     const auto& row = st.menuRows[rowIdx];
     auto& ds = st.data.mapgenie;
@@ -256,7 +253,7 @@ void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
         st.saveFilters();
     } else if (row.settingId != SET_SYNC_DELAY_PLUS && row.settingId != SET_OFFSET_X_PLUS &&
                row.settingId != SET_OFFSET_Y_PLUS) {
-        executeButton(st, bridge, row.settingId, owner);
+        executeButton(st, bridge, row.settingId);
     }
 }
 
@@ -422,7 +419,7 @@ void InputController::onMouseMove(OverlayAppState& st, float x, float y) {
     }
 }
 
-void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y, HWND owner) {
+void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, float x, float y) {
     st.mouseX = x;
     st.mouseY = y;
     if (st.keyCapture >= 0) endCapture(st);
@@ -436,7 +433,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, f
 
     for (const auto& btn : st.buttons) {
         if (ptInRect(btn.rect, x, y)) {
-            executeButton(st, bridge, btn.id, owner);
+            executeButton(st, bridge, btn.id);
             return;
         }
     }
@@ -447,7 +444,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, f
         if (rowIdx >= 0 && rowIdx < static_cast<int>(st.menuRows.size())) {
             const auto& row = st.menuRows[rowIdx];
             bool clickedGroupBadge = (row.kind == MenuListRow::Kind::Group && x >= st.groupToggleLeft);
-            activateMenuRow(st, bridge, rowIdx, clickedGroupBadge, owner);
+            activateMenuRow(st, bridge, rowIdx, clickedGroupBadge);
         }
         return;
     }
