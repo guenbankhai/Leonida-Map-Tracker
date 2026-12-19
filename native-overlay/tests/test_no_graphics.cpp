@@ -74,6 +74,8 @@ int main(int argc, char** argv) {
     fs::remove_all(base);
     fs::create_directories(base);
     fs::copy(assets / "data", base / "data", fs::copy_options::recursive);
+    // Pay 'N' Spray is off in the default preset.
+    std::ofstream(base / "filters.txt") << "mapgenie\t1\tPoints of Interest\tPay 'N' Spray\n";
     // A legacy INI still publishes game pins with graphics unavailable.
     fs::copy(assets / "icons", base / "icons", fs::copy_options::recursive);
     std::ofstream(base / "BlipMap.ini") << "[overlay]\nui_language=en\n"
@@ -155,6 +157,7 @@ int main(int argc, char** argv) {
     CHECK(counts.mode == lmap::Config::kServicesPinMode && allCustom() && blips.size() > 5 && counts.target == blips.size());
     CHECK(std::all_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId > 0; }));
 
+    CHECK(std::any_of(blips.begin(), blips.end(), [](const auto& pin) { return pin.mapGenieId == 1090611; }));
     // Feed the real overlay a reviewed Services blip from the probe.
     // An absent load scan must retain the previous duplicate until a complete retry.
     const lmap::ProbeBlip serviceStock{1, 0, 0, 0x40523E2Eu, -2962.3f, -3442.2f, 9.9f, true};
