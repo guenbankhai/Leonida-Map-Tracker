@@ -17,8 +17,6 @@ CATEGORY_ID = 10296
 CATEGORY = "Yellow Box"
 GROUP = "Exploration"
 COLOR = "ffd23f"
-# The game pin uses the Safe icon from the MapGenie atlas.
-SOURCE_ICON = "Safe"
 NAMES = {"fr": "Coffre jaune", "ru": "Жёлтый ящик"}
 
 
@@ -36,6 +34,30 @@ def read_notes(path):
 
 def nearest_region(regions, wx, wy):
     return min(regions, key=lambda r: math.hypot(r["wx"] - wx, r["wy"] - wy))["name"]
+
+
+def yellow_box_icon_rect(data, mapgenie):
+    from PIL import Image
+
+    path = data.parent / "icons" / "mapgenie_atlas.png"
+    with Image.open(path) as source:
+        atlas = source.convert("RGBA")
+    with Image.open(Path(__file__).with_name("data") / "yellow_box_pin.png") as source:
+        icon = source.convert("RGBA")
+    for group in mapgenie["groups"]:
+        for category in group["categories"]:
+            if category["id"] != CATEGORY_ID:
+                continue
+            rect = category["iconRect"]
+            if rect == [0, atlas.height - icon.height, icon.width, icon.height]:
+                if atlas.crop((0, rect[1], icon.width, atlas.height)).tobytes() == icon.tobytes():
+                    return rect
+    height = atlas.height
+    packed = Image.new("RGBA", (atlas.width, height + icon.height))
+    packed.paste(atlas, (0, 0))
+    packed.paste(icon, (0, height))
+    packed.save(path)
+    return [0, height, icon.width, icon.height]
 
 
 def add_yellow_boxes(data: Path, positions=None):
@@ -56,13 +78,10 @@ def add_yellow_boxes(data: Path, positions=None):
     if clash:
         raise SystemExit(f"Gamersky ids already used by MapGenie markers: {clash}")
 
-    icon = [0, 0, 0, 0]
+    icon = yellow_box_icon_rect(data, mapgenie)
     group = None
     for g in mapgenie["groups"]:
         g["categories"] = [c for c in g["categories"] if c["id"] != CATEGORY_ID]
-        for c in g["categories"]:
-            if c["name"] == SOURCE_ICON:
-                icon = c["iconRect"]
         if g["name"] == GROUP:
             group = g
     if group is None:

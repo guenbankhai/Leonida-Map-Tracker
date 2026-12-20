@@ -1140,8 +1140,23 @@ int main(int argc, char** argv) {
             CHECK(marker.catIndex >= 0 && marker.catIndex < static_cast<int>(mg.categories.size()));
             ++markers[mg.categories[marker.catIndex].pinMode];
         }
-        CHECK(cats[0] == 63 && cats[1] == 37 && cats[2] == 50);
+        CHECK(cats[0] == 63 && cats[1] == 37 && cats[2] == 51);
         CHECK(markers[0] == 1810 && markers[1] == 1651 && markers[2] == 901);
+        const auto category = [&](int id) -> const lmap::Category& {
+            return mg.categories.at(mg.catIdToIndex.at(id));
+        };
+        const auto pin = [&](int64_t id) {
+            return std::find_if(mg.markers.begin(), mg.markers.end(),
+                                [id](const auto& marker) { return marker.id == id; });
+        };
+        const auto gangCar = pin(1091193);
+        const auto openWorldCar = pin(1109685);
+        CHECK(gangCar != mg.markers.end() && gangCar->catId == 30296);
+        CHECK(openWorldCar != mg.markers.end() && openWorldCar->catId != 30296);
+        CHECK(category(30296).totalCount == 20 && category(30296).iconRect.x == 672);
+        CHECK(category(openWorldCar->catId).iconRect.x == category(29096).iconRect.x);
+        CHECK(category(10296).totalCount == 106 && category(10296).iconRect.valid());
+        CHECK(category(10296).iconRect.y != category(29083).iconRect.y);
 
         std::vector<bool> before;
         for (const auto& c : mg.categories) before.push_back(c.enabled);
@@ -1153,7 +1168,7 @@ int main(int argc, char** argv) {
         for (auto& category : mg.categories) {
             if (category.pinMode == 2) category.enabled = false;
         }
-        CHECK(mg.countPinCategories(2).enabled == 0 && mg.countPinCategories(2).total == 50);
+        CHECK(mg.countPinCategories(2).enabled == 0 && mg.countPinCategories(2).total == 51);
         CHECK(mg.countPinCategories(0).enabled == 63 && mg.countPinCategories(1).enabled == 37);
         mg.setAllCategories(true);
         std::vector<lmap::MapDataStore::NearbyMarker> inMode;

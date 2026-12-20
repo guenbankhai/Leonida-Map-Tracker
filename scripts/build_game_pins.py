@@ -17,6 +17,7 @@ LABEL_OVERRIDES = {
     "High-End Jewelry Store": "Jewelry Store",
     "Purchasable Garage": "Garage",
     "Rare Vehicle": "Collectible Vehicle",
+    "Key Valuable Vehicle": "Collectible Vehicle",
     "Randy Vehicle": "Randy",
     "Moses Vehicle": "Moses",
     "Wyman's Untowables": "Wyman",
@@ -52,7 +53,7 @@ LOOT_CATEGORIES = {"Watch", "Unique Clothing", "Jason's Magazine Style", "Lucia'
 CHALLENGE_GROUPS = {"Stunts", "Standout Vehicles", "WAiNK Locations", "AHOL Street Art - Geographies of Trash"}
 CHALLENGE_CATEGORIES = {"Rare Vehicle", "Randy Vehicle", "Moses Vehicle", "Wyman's Untowables", "1010 Mural"}
 # Markers and categories of each mode, checked against mapgenie.json
-EXPECTED = {0: (1810, 63), 1: (1651, 37), 2: (901, 50)}
+EXPECTED = {0: (1810, 63), 1: (1651, 37), 2: (901, 51)}
 
 
 def pin_mode(group, category):

@@ -227,11 +227,34 @@ def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
         "markers": markers_out,
     }
     apply_to_mapgenie(out, load_intros(SHIPPED_DATA / "safe_codes.txt"))
+    style_standout_vehicles(out)
     (out_dir / "data").mkdir(parents=True, exist_ok=True)
     with open(out_dir / "data" / "mapgenie.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     print(f"      MapGenie saved: {len(groups_out)} groups, {len(markers_out)} markers, {len(regions_out)} regions.")
     return out
+
+
+def style_standout_vehicles(mapgenie):
+    group = next((group for group in mapgenie["groups"] if group["name"] == "Standout Vehicles"), None)
+    if group is None or not group["categories"]:
+        return
+    categories = group["categories"]
+    if any(category["id"] == 30296 for category in categories):
+        return
+    if any(category["id"] == 30296 for group in mapgenie["groups"] for category in group["categories"]):
+        raise ValueError("Key Valuable Vehicle category ID is already in use")
+    blue = next(category for group in mapgenie["groups"] for category in group["categories"]
+                if category["name"] == "Randy Vehicle")
+    gold = categories[0]["iconRect"]
+    standout_ids = {category["id"] for category in categories}
+    for marker in mapgenie["markers"]:
+        if marker["catId"] in standout_ids and re.search(r"\bkey valuable\b", marker["desc"], re.I):
+            marker["catId"] = 30296
+    for category in categories:
+        category["iconRect"] = blue["iconRect"]
+        category["color"] = blue["color"]
+    categories.append({"id": 30296, "name": "Key Valuable Vehicle", "color": "ffd43b", "iconRect": gold})
 
 
 def main():
