@@ -1456,6 +1456,45 @@ int main(int argc, char** argv) {
         std::printf("[PASS] Marker texts per language: 1.4 French unchanged, live switch, English fallback\n");
     }
     {
+        auto& data = st.data;
+        const auto findMarker = [&](int64_t id) {
+            const auto& markers = data.mapgenie.markers;
+            const auto it = std::find_if(markers.begin(), markers.end(),
+                                         [id](const auto& marker) { return marker.id == id; });
+            return lmap::MarkerRef{static_cast<int>(it - markers.begin())};
+        };
+        const auto house = findMarker(1097659);
+        const auto port = findMarker(1097629);
+        const auto* category = data.getCategory(house);
+        CHECK(category != nullptr && category == data.getCategory(port));
+        CHECK(category->totalCount == 10);
+
+        const auto savedProgress = data.progress;
+        const auto savedPath = data.progressPath;
+        data.progressPath = std::filesystem::temp_directory_path() /
+            ("blipmap_meditation_" + std::to_string(GetCurrentProcessId()) + ".json");
+        data.progress = {};
+        data.mapgenie.recountCollected(data.progress);
+        CHECK(data.markCollectedKeys({"mg:1097629"}, false) == 1);
+        CHECK(data.isCollected(house) && data.isCollected(port) && category->collectedCount == 1);
+        CHECK(data.markCollectedKeys({"mg:1097659"}, false) == 0);
+        CHECK(!data.toggleCollected(house));
+        CHECK(!data.isCollected(house) && !data.isCollected(port) && category->collectedCount == 0);
+        for (const auto& oldTicks : {std::vector<std::string>{"mg:1097659"},
+                                     std::vector<std::string>{"mg:1097629"},
+                                     std::vector<std::string>{"mg:1097659", "mg:1097629"}}) {
+            data.progress = {};
+            for (const auto& key : oldTicks) data.progress.setTick(key, true);
+            data.mapgenie.recountCollected(data.progress);
+            CHECK(data.isCollected(house) && data.isCollected(port) && category->collectedCount == 1);
+        }
+        std::filesystem::remove(data.progressPath);
+        data.progress = savedProgress;
+        data.progressPath = savedPath;
+        data.mapgenie.recountCollected(data.progress);
+        std::printf("[PASS] Alternative meditation tutorial pins share one checklist entry\n");
+    }
+    {
         // Game progress sync: hash table, add-only marking (in memory, restored afterwards)
         lmap::GameItemMap items;
         CHECK(items.load(assetsDir / "data" / "game_items.txt"));

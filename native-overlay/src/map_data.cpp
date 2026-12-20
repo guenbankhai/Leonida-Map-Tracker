@@ -12,6 +12,25 @@
 #include <sstream>
 
 namespace lmap {
+namespace {
+
+constexpr int64_t kJasonHouseMeditationId = 1097659;
+constexpr int64_t kPortGellhornMeditationId = 1097629;
+constexpr char kJasonHouseMeditationKey[] = "mg:1097659";
+constexpr char kPortGellhornMeditationKey[] = "mg:1097629";
+
+bool isMeditationTutorial(const std::string& key) {
+    return key == kJasonHouseMeditationKey || key == kPortGellhornMeditationKey;
+}
+
+bool markerCollected(const Marker& marker, const ProgressStore& progress) {
+    if (isMeditationTutorial(marker.progressKey)) {
+        return progress.isCollected(kJasonHouseMeditationKey) || progress.isCollected(kPortGellhornMeditationKey);
+    }
+    return progress.isCollected(marker.progressKey);
+}
+
+}
 
 std::wstring MapDataStore::utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
@@ -150,6 +169,8 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, const ProgressStor
     }
 
     if (auto* jMarkers = root.get("markers"); jMarkers && jMarkers->isArray()) {
+        const bool hasJasonHouseTutorial = std::any_of(jMarkers->arr.begin(), jMarkers->arr.end(),
+            [](const Json& marker) { return marker.getInt("id") == kJasonHouseMeditationId; });
         markers.reserve(jMarkers->arr.size());
         for (const auto& jm : jMarkers->arr) {
             Marker m;
@@ -174,8 +195,9 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, const ProgressStor
                 m.positionOverridden = true;
             }
 
-            m.collectedCached = progress.isCollected(m.progressKey);
-            if (m.catIndex >= 0) {
+            m.countsForProgress = m.id != kPortGellhornMeditationId || !hasJasonHouseTutorial;
+            m.collectedCached = markerCollected(m, progress);
+            if (m.catIndex >= 0 && m.countsForProgress) {
                 categories[m.catIndex].totalCount++;
                 if (m.collectedCached) {
                     categories[m.catIndex].collectedCount++;
@@ -271,8 +293,8 @@ void Dataset::toggleGroup(int groupIdx, int pinMode) {
 void Dataset::recountCollected(const ProgressStore& progress) {
     for (auto& c : categories) c.collectedCount = 0;
     for (auto& m : markers) {
-        m.collectedCached = progress.isCollected(m.progressKey);
-        if (m.catIndex >= 0 && m.collectedCached) {
+        m.collectedCached = markerCollected(m, progress);
+        if (m.catIndex >= 0 && m.countsForProgress && m.collectedCached) {
             categories[m.catIndex].collectedCount++;
         }
     }
@@ -526,7 +548,7 @@ bool MapDataStore::applyMarkerLanguage(const std::filesystem::path& dataDir, con
 bool MapDataStore::toggleCollected(const MarkerRef& ref) {
     const Marker* m = getMarker(ref);
     if (!m) return false;
-    const bool nowCollected = !progress.isCollected(m->progressKey);
+    const bool nowCollected = !m->collectedCached;
     ensureKeyIndex();
     if (setCollectedKey(m->progressKey, nowCollected)) ++collectedRevision;
     saveProgress();
@@ -740,6 +762,11 @@ int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool s
 }
 
 int MapDataStore::setCollectedKey(const std::string& key, bool value) {
+    if (isMeditationTutorial(key)) {
+        const bool houseChanged = setCollectedPin(kJasonHouseMeditationKey, value);
+        const bool portChanged = setCollectedPin(kPortGellhornMeditationKey, value);
+        return houseChanged || portChanged;
+    }
     const auto* copies = m_gameItems ? m_gameItems->readingCopies(key) : nullptr;
     if (!copies) return setCollectedPin(key, value);
     int changed = 0;
@@ -754,7 +781,8 @@ bool MapDataStore::setCollectedPin(const std::string& key, bool value) {
     auto& marker = mapgenie.markers[it->second.index];
     if (marker.collectedCached == value) return false;
     marker.collectedCached = value;
-    if (marker.catIndex >= 0 && marker.catIndex < static_cast<int>(mapgenie.categories.size())) {
+    if (marker.countsForProgress && marker.catIndex >= 0 &&
+        marker.catIndex < static_cast<int>(mapgenie.categories.size())) {
         auto& count = mapgenie.categories[marker.catIndex].collectedCount;
         count = std::max(0, count + (value ? 1 : -1));
     }

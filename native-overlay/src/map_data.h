@@ -67,7 +67,8 @@ struct Marker {
     double wy = 0.0;
     std::optional<double> wz;
     bool positionOverridden = false;
-    // Mirror of ProgressStore::isCollected(progressKey), kept in sync at every
+    bool countsForProgress = true;
+    // Collected status, kept in sync at every
     // progress mutation (load, toggleCollected, markCollectedKeys,
     // recountCollected) so per-frame render paths never hash the key string.
     bool collectedCached = false;
