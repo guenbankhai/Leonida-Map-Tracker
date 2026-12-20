@@ -891,6 +891,18 @@ int main(int argc, char** argv) {
         CHECK(plainPopupDescription(L"**Security:** [High](https://example.test/a(b))\n<HTTPS://example.test/>") ==
               L"Security: High\n");
         CHECK(plainPopupDescription(L"Already plain [text].") == L"Already plain [text].");
+        const auto [hint, notes] = splitSafeHint(
+            L"Safe code: 0300. Code location: on the wall map.\n\n"
+            L"The safe code changes each time. Code location: on the worktable.\n\nSecurity: High");
+        CHECK(hint == L"Safe code: 0300. Code location: on the wall map.\n\n"
+                      L"The safe code changes each time. Code location: on the worktable.");
+        CHECK(notes == L"Security: High");
+        const auto [viHint, viNotes] = splitSafeHint(L"M\u00e3 k\u00e9t: 7777.\n\nOther notes");
+        CHECK(viHint == L"M\u00e3 k\u00e9t: 7777." && viNotes == L"Other notes");
+        const auto [frHint, frNotes] = splitSafeHint(L"Le code du coffre varie.");
+        CHECK(frHint == L"Le code du coffre varie." && frNotes.empty());
+        const auto [emptyHint, normalNotes] = splitSafeHint(L"Location: near the docks.\n\nSafe code: 1234.");
+        CHECK(emptyHint.empty() && normalNotes == L"Location: near the docks.\n\nSafe code: 1234.");
         std::printf("[PASS] Blip pool: fixed coordinates, unsupported getter and unreadable location\n");
     }
 

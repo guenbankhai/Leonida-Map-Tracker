@@ -585,16 +585,23 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
     const float contentWidth = popupWidth - 2.0f * detailPad;
     const auto desc = plainPopupDescription(preview ? std::wstring_view(tr(st, "pins.popup.sample_body"))
                                                     : std::wstring_view(marker->displayDescription()));
-    Microsoft::WRL::ComPtr<IDWriteTextLayout> body;
-    float bodyHeight = 0.0f;
-    if (!desc.empty() && SUCCEEDED(m_dwrite->CreateTextLayout(desc.data(), static_cast<UINT32>(desc.size()),
-                                                            m_pinBody.Get(), contentWidth, descriptionMaxHeight, &body))) {
-        DWRITE_TEXT_METRICS metrics{};
-        if (SUCCEEDED(body->GetMetrics(&metrics))) bodyHeight = std::min(metrics.height, descriptionMaxHeight);
-    }
+    const auto [safeHint, description] = splitSafeHint(desc);
+    const auto layoutText = [&](std::wstring_view value, float limit) {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        float height = 0.0f;
+        if (!value.empty() && SUCCEEDED(m_dwrite->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()),
+                                                                 m_pinBody.Get(), contentWidth, limit, &layout))) {
+            DWRITE_TEXT_METRICS metrics{};
+            if (SUCCEEDED(layout->GetMetrics(&metrics))) height = std::min(metrics.height, limit);
+        }
+        return std::make_pair(std::move(layout), height);
+    };
+    const auto [hint, hintHeight] = layoutText(safeHint, referenceHeight / 2.0f);
+    const auto [body, bodyHeight] = layoutText(description, descriptionMaxHeight);
+    const float hintGap = hintHeight > 0.0f ? 8.0f : 0.0f;
     const bool showTeleport = st.cfg.quickTeleportKey != 0;
     const float height = 2.0f * detailPad + 4.0f * bodyPitch + ruleHeight + 12.0f +
-                         bodyHeight + (showTeleport ? bodyPitch : 0.0f);
+                         hintHeight + hintGap + bodyHeight + (showTeleport ? bodyPitch : 0.0f);
     const auto bounds = st.cfg.popup.rect(st.viewW / s, st.viewH / s, popupWidth, height, popupGap);
     if (preview) {
         st.popupPreviewRect = D2D1::RectF(bounds.left * s, bounds.top * s, bounds.right * s, bounds.bottom * s);
@@ -614,6 +621,11 @@ void UiRenderer::renderPinPopup(ID2D1DeviceContext* dc, OverlayAppState& st, Ico
         drawPinText(dc, label, D2D1::RectF(x, y, right, y + bodyPitch), m_pinRow.Get(), 0.0f, ink);
         y += bodyPitch;
     };
+    if (hint && hintHeight > 0.0f) {
+        m_brush->SetColor(raw(text));
+        dc->DrawTextLayout(D2D1::Point2F(x, y), hint.Get(), m_brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        y += hintHeight + hintGap;
+    }
     line(preview ? std::wstring(tr(st, "pins.mode.loot"))
                  : category->displayName() + L"  \u00B7  " + ds.groups[category->groupIndex].displayName(), raw(text));
     line(std::wstring(tr(st, "pins.popup.region")) + L": " +
