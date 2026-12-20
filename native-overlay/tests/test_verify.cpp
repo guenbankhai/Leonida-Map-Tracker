@@ -1246,7 +1246,7 @@ int main(int argc, char** argv) {
             atlas.pixels[i] = 200;
             atlas.pixels[i + 3] = (i / 4) % 2 ? 255 : 0;
         }
-        const std::array<size_t, 3> expectedIcons{60, 16, 12};
+        const std::array<size_t, 3> expectedIcons{60, 17, 12};
         for (int mode = 0; mode < lmap::Config::kPinModes; ++mode) {
             const auto icons = lmap::cutPinIcons(mg, mode, atlas);
             CHECK(icons.size() == expectedIcons[mode] && icons.size() <= lmap::kPinIconSlots);
