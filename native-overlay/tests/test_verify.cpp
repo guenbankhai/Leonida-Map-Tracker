@@ -1135,7 +1135,10 @@ int main(int argc, char** argv) {
         for (const auto& c : mg.categories) {
             CHECK(c.pinMode >= 0 && c.pinMode < lmap::Config::kPinModes);
             ++cats[c.pinMode];
-            markers[c.pinMode] += c.totalCount;
+        }
+        for (const auto& marker : mg.markers) {
+            CHECK(marker.catIndex >= 0 && marker.catIndex < static_cast<int>(mg.categories.size()));
+            ++markers[mg.categories[marker.catIndex].pinMode];
         }
         CHECK(cats[0] == 63 && cats[1] == 37 && cats[2] == 50);
         CHECK(markers[0] == 1810 && markers[1] == 1651 && markers[2] == 901);
